@@ -1,0 +1,43 @@
+{
+  "history": "sampled",
+  "model": "inkling-rngd",
+  "cards": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "vision_card": null,
+  "gateway_port": 18080,
+  "engine_port_base": 18100,
+  "vision_port": 18108,
+  "master_port": 18110,
+  "master_metrics_port": 18111,
+  "store_gib": [
+    64,
+    64
+  ],
+  "eviction_high_watermark": 0.72,
+  "eviction_ratio": 0.1,
+  "cache_namespace": "inkling2-mini-rngd",
+  "queue_timeout": 65,
+  "queue_limit": 48,
+  "shutdown_grace": 360,
+  "startup_timeout": 1200,
+  "launch_parallelism": 8,
+  "vision_tokens": 128,
+  "document_tokens": 1023,
+  "vision_decode_threads": 3,
+  "parallel_prompt_min": 1,
+  "vision_snapshots": 4,
+  "mixed_width": 512,
+  "mixed_period": 8,
+  "reserve_vision": false,
+  "mixed_kv": "finish",
+  "vision_device_snapshots": 1,
+  "vision_pool": true
+}

@@ -1,0 +1,4 @@
+[vllm.platform_plugins]
+inkling_pipeline = pipeline_register:platform
+[vllm.general_plugins]
+inkling_pipeline = furiosa_opt_vllm:register_inkling_config

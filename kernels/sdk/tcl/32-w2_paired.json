@@ -1,0 +1,23 @@
+{
+  "axes": {
+    "B": 16,
+    "E": 128,
+    "G": 72,
+    "I": 256,
+    "J": 8,
+    "K": 8,
+    "N": 256,
+    "P": 8,
+    "Pair": 2,
+    "R": 2304,
+    "T": 32
+  },
+  "batch": 32,
+  "name": "w2_paired",
+  "opts": {
+    "input_tokens": false,
+    "pad_lookup": false,
+    "reuse_four_rows": false
+  },
+  "sha256": "ac8083c3e541ebe7d318663bc898f956f21b28bdbc5c99ed50e20aa7435f0fe3"
+}

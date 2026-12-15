@@ -1,0 +1,23 @@
+{
+  "axes": {
+    "B": 16,
+    "E": 128,
+    "G": 144,
+    "I": 4,
+    "J": 32,
+    "K": 8,
+    "N": 32,
+    "P": 8,
+    "Pair": 2,
+    "R": 2304,
+    "T": 4
+  },
+  "batch": 4,
+  "name": "w13_paired",
+  "opts": {
+    "input_tokens": true,
+    "pad_lookup": true,
+    "reuse_four_rows": false
+  },
+  "sha256": "967fa5f6c3a4bb28e6353af4330ee7d824e407be27674a3aabe4ff21989a9b02"
+}

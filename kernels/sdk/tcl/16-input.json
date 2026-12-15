@@ -1,0 +1,12 @@
+{
+  "axes": {
+    "B": 16,
+    "D": 2304,
+    "G": 144,
+    "T": 16
+  },
+  "batch": 16,
+  "name": "input",
+  "opts": {},
+  "sha256": "da6fdbbe771f39a18334676ab71b9807b5c4b61b1ec7f79a9ed3eb2bc0db5daf"
+}

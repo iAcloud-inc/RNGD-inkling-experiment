@@ -1,0 +1,5 @@
+export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$PWD/serving/runtime/rngd/runtime:$PWD/worker/sdk6-vendor-kernels"
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=2 RAYON_NUM_THREADS=6
+export PYTHONWARNINGS=ignore
+export CROSS_PREFIX="${CROSS_PREFIX:-aarch64-linux-gnu-}"

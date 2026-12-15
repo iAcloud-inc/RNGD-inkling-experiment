@@ -1,0 +1,12 @@
+# Start the scraper on the same host or use the loopback SSH tunnel.
+# For an existing configuration, append the job to its scrape_configs list.
+scrape_configs:
+  - job_name: inkling2-mini
+    scrape_interval: 10s
+    scrape_timeout: 4s
+    metrics_path: /metrics
+    scheme: http
+    static_configs:
+      - targets: ['127.0.0.1:18080']
+        labels:
+          model_name: inkling-rngd

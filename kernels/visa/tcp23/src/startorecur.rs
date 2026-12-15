@@ -1,0 +1,11 @@
+use furiosa_opt_std::prelude::*;
+axes![Z=128,X=2304,H=8,G=3,D=128,P=6656];
+type Chip=m![1];
+#[device(chip=1)]
+pub fn project(device:&mut Device,
+    gate: &HbmTensor<bf16,Chip,m![Z,X]>,
+    out: &HbmTensor<f8e4m3,Chip,m![X,H,G,D]>)->(HbmTensor<bf16,Chip,m![Z,X]>,HbmTensor<f8e4m3,Chip,m![X,H,G,D]>){
+    let gate=gate.to_dm::<m![X/1152],m![Z/2,X%1152/576,Z%2],m![X%576]>(&mut device.tdma);
+    let out=out.to_dm::<m![X/1152],m![X%1152/36,H],m![X%36,G,D]>(&mut device.tdma);
+    (gate.to_hbm(&mut device.tdma),out.to_hbm(&mut device.tdma))
+}

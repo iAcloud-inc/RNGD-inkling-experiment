@@ -1,0 +1,19 @@
+{
+  "axes": {
+    "B": 16,
+    "E": 128,
+    "G": 144,
+    "J": 8,
+    "K": 8,
+    "N": 16,
+    "P": 8,
+    "R": 2304,
+    "T": 2
+  },
+  "batch": 2,
+  "name": "w13",
+  "opts": {
+    "paired_lut": true
+  },
+  "sha256": "65ad8fd535dbda7750ca2c106b7f2c85620c29622ba0f5937c8cdbd2ae615cd3"
+}

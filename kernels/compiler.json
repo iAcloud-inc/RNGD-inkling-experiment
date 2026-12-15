@@ -1,0 +1,519 @@
+{
+  "02fe94db4948": {
+    "expected_total_beam_states": 32000,
+    "extra_config": {
+      "dma_grace_period": 140000,
+      "use_lowered_repartition_inst_for_aligned_repartition2": true
+    }
+  },
+  "0d02f1e059aa": {
+    "expected_total_beam_states": 26000,
+    "extra_config": {
+      "dma_grace_period": 160000,
+      "enable_auto_pipeline": false,
+      "estimate_dma_command_gather_with_concrete_samples": true
+    }
+  },
+  "0e13a0605c46": {
+    "expected_total_beam_states": 8000,
+    "extra_config": {
+      "dma_grace_period": 150000,
+      "dma_throughput_per_pe": 82,
+      "scheduler_prioritize_interchip_dependencies": true
+    }
+  },
+  "1391702d90b6": {
+    "expected_total_beam_states": 1280,
+    "hierarchical_tactic_population": false,
+    "implicit_type_casting": false,
+    "local_population_threshold": 2,
+    "max_num_unique_shapes": 2
+  },
+  "1d0868ceeef2": {
+    "expected_total_beam_states": 6000,
+    "extra_config": {
+      "dma_grace_period": 60000,
+      "insert_wait_by_estimation": false
+    },
+    "implicit_type_casting": false,
+    "local_population_threshold": 6,
+    "max_num_unique_shapes": 5
+  },
+  "204cda6a4bf6": {
+    "expected_total_beam_states": 2400,
+    "implicit_type_casting": false,
+    "local_population_threshold": 6,
+    "max_num_unique_shapes": 4
+  },
+  "25de0836c33e": {
+    "expected_total_beam_states": 6000,
+    "extra_config": {
+      "dma_grace_period": 200000,
+      "dma_preference": 0.1,
+      "dma_throughput_per_pe": 128
+    },
+    "implicit_type_casting": false,
+    "local_population_threshold": 6,
+    "max_num_unique_shapes": 5
+  },
+  "2d460c038307": {
+    "expected_total_beam_states": 10000,
+    "extra_config": {
+      "dma_grace_period": 180000,
+      "no_interleaving_at_fusion_stage": true
+    }
+  },
+  "323c2894d44c": {
+    "expected_total_beam_states": 10000,
+    "extra_config": {
+      "dma_grace_period": 150000,
+      "dma_throughput_per_pe": 82,
+      "scheduler_prioritize_interchip_dependencies": true
+    }
+  },
+  "407f0fc002a2": {},
+  "40d1daae7470": {
+    "expected_total_beam_states": 26000,
+    "extra_config": {
+      "dma_grace_period": 220000,
+      "sync_grace_period_per_chip": 100000
+    }
+  },
+  "44474254b5dc": {
+    "expected_total_beam_states": 32000,
+    "extra_config": {
+      "dma_grace_period": 150000,
+      "dma_throughput_per_pe": 82,
+      "scheduler_prioritize_interchip_dependencies": true
+    }
+  },
+  "468f55c159e8": {
+    "expected_total_beam_states": 32000,
+    "extra_config": {
+      "dma_grace_period": 160000,
+      "enable_auto_pipeline": false,
+      "estimate_dma_command_gather_with_concrete_samples": true
+    }
+  },
+  "4786118baa8a": {
+    "expected_total_beam_states": 32000,
+    "extra_config": {
+      "dma_grace_period": 220000,
+      "sync_grace_period_per_chip": 100000
+    }
+  },
+  "4b310b75b093": {
+    "expected_total_beam_states": 26000,
+    "extra_config": {
+      "dma_grace_period": 180000,
+      "no_interleaving_at_fusion_stage": true
+    }
+  },
+  "4e4272f30c9c": {
+    "expected_total_beam_states": 6000,
+    "extra_config": {
+      "dma_grace_period": 100000,
+      "dma_preference": 4.0,
+      "estimate_dma_command_gather_with_concrete_samples": true
+    },
+    "implicit_type_casting": false,
+    "local_population_threshold": 6,
+    "max_num_unique_shapes": 5
+  },
+  "4e4326279ab2": {
+    "expected_total_beam_states": 7600,
+    "extra_config": {
+      "dma_grace_period": 500,
+      "sync_grace_period_per_chip": 500
+    }
+  },
+  "50481bda82ff": {
+    "expected_total_beam_states": 10000,
+    "extra_config": {
+      "dma_grace_period": 220000,
+      "sync_grace_period_per_chip": 100000
+    }
+  },
+  "533e02f846f7": {
+    "expected_total_beam_states": 6000,
+    "extra_config": {
+      "dma_grace_period": 500000,
+      "dma_throughput_per_pe": 120,
+      "estimate_dma_command_gather_with_concrete_samples": true
+    },
+    "implicit_type_casting": false,
+    "local_population_threshold": 6,
+    "max_num_unique_shapes": 5
+  },
+  "553aa8593806": {
+    "expected_total_beam_states": 26000,
+    "extra_config": {
+      "coalesce_tensors_by_common_split": true,
+      "dma_grace_period": 240000
+    }
+  },
+  "575e4ae3157a": {
+    "expected_total_beam_states": 26000,
+    "extra_config": {
+      "allow_unlimited_padding": false,
+      "dma_grace_period": 180000,
+      "enable_einsum_ml_ordering": false
+    }
+  },
+  "57b0b25bba8a": {
+    "expected_total_beam_states": 32000,
+    "extra_config": {
+      "dma_grace_period": 80000,
+      "dma_throughput_per_pe": 100,
+      "estimate_dma_command_gather_with_concrete_samples": true
+    }
+  },
+  "5b2ba366d7e2": {
+    "expected_total_beam_states": 9500,
+    "extra_config": {
+      "dma_grace_period": 180000,
+      "no_interleaving_at_fusion_stage": true
+    }
+  },
+  "66e27c0484fb": {
+    "expected_total_beam_states": 10000,
+    "extra_config": {
+      "dma_grace_period": 160000,
+      "enable_auto_pipeline": false,
+      "estimate_dma_command_gather_with_concrete_samples": true
+    }
+  },
+  "68fe901e5063": {
+    "expected_total_beam_states": 5000,
+    "implicit_type_casting": false,
+    "local_population_threshold": 7,
+    "max_num_unique_shapes": 6,
+    "use_dma_bridges_only": true
+  },
+  "6af836f6a165": {
+    "expected_total_beam_states": 26000,
+    "extra_config": {
+      "dma_grace_period": 140000,
+      "use_lowered_repartition_inst_for_aligned_repartition2": true
+    }
+  },
+  "7258c7294bfe": {
+    "expected_total_beam_states": 32000,
+    "extra_config": {
+      "dma_grace_period": 500,
+      "sync_grace_period_per_chip": 500
+    }
+  },
+  "7777d2442df3": {
+    "expected_total_beam_states": 10000,
+    "extra_config": {
+      "dma_grace_period": 80000,
+      "dma_throughput_per_pe": 100,
+      "estimate_dma_command_gather_with_concrete_samples": true
+    }
+  },
+  "80abb030b7cb": {
+    "expected_total_beam_states": 32000,
+    "extra_config": {
+      "dma_grace_period": 140000,
+      "dma_throughput_per_pe": 144
+    }
+  },
+  "8251f4173a2d": {
+    "expected_total_beam_states": 6000,
+    "extra_config": {
+      "dma_grace_period": 50000,
+      "separate_vector_ops_from_dpe": true,
+      "separate_vrf_from_interleaving": false
+    },
+    "implicit_type_casting": false,
+    "local_population_threshold": 6,
+    "max_num_unique_shapes": 5
+  },
+  "82e83456f328": {
+    "expected_total_beam_states": 32000,
+    "extra_config": {
+      "dma_grace_period": 120000,
+      "max_operation_memory_ratio": 0.65
+    }
+  },
+  "88d07eb906b9": {
+    "expected_total_beam_states": 32000,
+    "extra_config": {
+      "dma_grace_period": 300000,
+      "operator_schedule_heuristics": [
+        "DfsPostOrder"
+      ]
+    }
+  },
+  "8955c8d2dd22": {
+    "expected_total_beam_states": 8,
+    "hierarchical_tactic_population": false,
+    "implicit_type_casting": false,
+    "local_population_threshold": 2,
+    "max_num_unique_shapes": 2,
+    "scheduler_beam_search": false,
+    "tactic_hint": "ForLlmModelIOBound"
+  },
+  "8d5966079c0c": {
+    "expected_total_beam_states": 26000,
+    "extra_config": {
+      "dma_grace_period": 140000,
+      "dma_throughput_per_pe": 144
+    }
+  },
+  "965f8ef7869b": {
+    "expected_total_beam_states": 32000,
+    "extra_config": {
+      "dma_grace_period": 45000,
+      "enable_einsum_fusion": true,
+      "enable_einsum_ml_ordering": false
+    }
+  },
+  "9876931a01b4": {
+    "expected_total_beam_states": 32000,
+    "extra_config": {
+      "dma_grace_period": 120000,
+      "estimate_dma_command_gather_with_concrete_samples": true,
+      "profile_exact_command_cycle": true
+    }
+  },
+  "9b4905063d19": {
+    "expected_total_beam_states": 5000,
+    "implicit_type_casting": false,
+    "local_population_threshold": 7,
+    "tactic_hint": "ForLlmModelComputeIOBalanced"
+  },
+  "9d38a2e67c65": {
+    "expected_total_beam_states": 26000,
+    "extra_config": {
+      "dma_grace_period": 120000,
+      "separate_vector_ops_from_dpe": true,
+      "sync_grace_period_per_chip": 100000
+    }
+  },
+  "a1b816164e4d": {
+    "expected_total_beam_states": 10000,
+    "extra_config": {
+      "dma_grace_period": 140000,
+      "use_lowered_repartition_inst_for_aligned_repartition2": true
+    }
+  },
+  "a37f879dd8e3": {
+    "expected_total_beam_states": 7600,
+    "extra_config": {
+      "dma_grace_period": 180000,
+      "no_interleaving_at_fusion_stage": true
+    }
+  },
+  "a434d94c6638": {
+    "expected_total_beam_states": 6000,
+    "extra_config": {
+      "dma_grace_period": 0,
+      "sync_grace_period_per_chip": 0
+    },
+    "implicit_type_casting": false,
+    "local_population_threshold": 6,
+    "max_num_unique_shapes": 5
+  },
+  "a6b22f457832": {
+    "expected_total_beam_states": 32000,
+    "extra_config": {
+      "dma_grace_period": 160000,
+      "operator_schedule_heuristics": [
+        "SethiUllman"
+      ],
+      "scheduler_prioritize_interchip_dependencies": true
+    }
+  },
+  "a8f828db1ab3": {
+    "expected_total_beam_states": 6000,
+    "extra_config": {
+      "dma_grace_period": 100000,
+      "dma_throughput_per_pe": 96
+    },
+    "implicit_type_casting": false,
+    "local_population_threshold": 6,
+    "max_num_unique_shapes": 5
+  },
+  "b25d8548b33c": {
+    "expected_total_beam_states": 7600,
+    "extra_config": {
+      "dma_grace_period": 220000,
+      "sync_grace_period_per_chip": 100000
+    }
+  },
+  "b4808c251ce2": {
+    "expected_total_beam_states": 9500,
+    "extra_config": {
+      "dma_grace_period": 150000,
+      "dma_throughput_per_pe": 82,
+      "scheduler_prioritize_interchip_dependencies": true
+    }
+  },
+  "b54e0ced5973": {
+    "expected_total_beam_states": 7600,
+    "extra_config": {
+      "dma_grace_period": 160000,
+      "operator_schedule_heuristics": [
+        "SethiUllman"
+      ],
+      "scheduler_prioritize_interchip_dependencies": true
+    }
+  },
+  "be08b221534b": {
+    "expected_total_beam_states": 10000,
+    "extra_config": {
+      "dma_grace_period": 160000,
+      "operator_schedule_heuristics": [
+        "SethiUllman"
+      ],
+      "scheduler_prioritize_interchip_dependencies": true
+    }
+  },
+  "c164465e9049": {
+    "expected_total_beam_states": 32000,
+    "extra_config": {
+      "dma_grace_period": 180000,
+      "enable_einsum_fusion": true,
+      "use_einsum_by_dpe_for_interleaved_mul": true
+    }
+  },
+  "c553d54fd1ab": {
+    "expected_total_beam_states": 6000,
+    "extra_config": {
+      "dma_grace_period": 100000,
+      "sync_grace_period_per_chip": 100000
+    },
+    "implicit_type_casting": false,
+    "local_population_threshold": 6,
+    "max_num_unique_shapes": 5
+  },
+  "cce99b8b7bc0": {
+    "expected_total_beam_states": 10000,
+    "extra_config": {
+      "dma_grace_period": 300000,
+      "operator_schedule_heuristics": [
+        "DfsPostOrder"
+      ]
+    }
+  },
+  "d2ea76c9e4cb": {
+    "expected_total_beam_states": 5000,
+    "implicit_type_casting": false,
+    "local_population_threshold": 7,
+    "tactic_hint": "NoConstraint"
+  },
+  "d6d412f345eb": {
+    "expected_total_beam_states": 32000,
+    "extra_config": {
+      "coalesce_tensors_by_common_split": true,
+      "dma_grace_period": 240000
+    }
+  },
+  "daf95980167a": {
+    "expected_total_beam_states": 26000,
+    "extra_config": {
+      "dma_grace_period": 500,
+      "sync_grace_period_per_chip": 500
+    }
+  },
+  "dc49c09af00e": {
+    "expected_total_beam_states": 26000,
+    "extra_config": {
+      "dma_grace_period": 160000,
+      "operator_schedule_heuristics": [
+        "SethiUllman"
+      ],
+      "scheduler_prioritize_interchip_dependencies": true
+    }
+  },
+  "dd38af097f1a": {
+    "expected_total_beam_states": 32000,
+    "extra_config": {
+      "dma_grace_period": 120000,
+      "enable_auto_loop_plan": true
+    }
+  },
+  "df5728e06b1d": {
+    "expected_total_beam_states": 26000,
+    "extra_config": {
+      "dma_grace_period": 150000,
+      "dma_throughput_per_pe": 82,
+      "scheduler_prioritize_interchip_dependencies": true
+    }
+  },
+  "dfbc48e5a59b": {
+    "expected_total_beam_states": 32000,
+    "extra_config": {
+      "dma_grace_period": 120000,
+      "separate_vector_ops_from_dpe": true,
+      "sync_grace_period_per_chip": 100000
+    }
+  },
+  "e054f0e2dd25": {
+    "expected_total_beam_states": 6000,
+    "extra_config": {
+      "dma_grace_period": 200000,
+      "operator_schedule_heuristics": [
+        "DfsPostOrder"
+      ]
+    },
+    "implicit_type_casting": false,
+    "local_population_threshold": 6,
+    "max_num_unique_shapes": 5
+  },
+  "e50eaf7745fe": {
+    "expected_total_beam_states": 26000,
+    "implicit_type_casting": false,
+    "local_population_threshold": 7,
+    "max_num_unique_shapes": 6
+  },
+  "eea1a3de5837": {
+    "expected_total_beam_states": 6000,
+    "extra_config": {
+      "dma_grace_period": 200000,
+      "operator_schedule_heuristics": [
+        "SethiUllman"
+      ]
+    },
+    "implicit_type_casting": false,
+    "local_population_threshold": 6,
+    "max_num_unique_shapes": 5
+  },
+  "f579699e667a": {
+    "expected_total_beam_states": 5000,
+    "implicit_type_casting": false,
+    "local_population_threshold": 7,
+    "max_num_unique_shapes": 6,
+    "tactic_hint": "ForLlmModelIOBound"
+  },
+  "f8368a67bf69": {
+    "expected_total_beam_states": 26000,
+    "extra_config": {
+      "dma_grace_period": 80000,
+      "dma_throughput_per_pe": 100,
+      "estimate_dma_command_gather_with_concrete_samples": true
+    }
+  },
+  "fa9d5430c518": {
+    "expected_total_beam_states": 5000,
+    "implicit_type_casting": false,
+    "max_num_unique_shapes": 10
+  },
+  "fbcbd091c421": {
+    "expected_total_beam_states": 32000,
+    "extra_config": {
+      "dma_grace_period": 180000,
+      "no_interleaving_at_fusion_stage": true
+    }
+  },
+  "ffe2cc091608": {
+    "expected_total_beam_states": 32000,
+    "extra_config": {
+      "allow_unlimited_padding": false,
+      "dma_grace_period": 180000,
+      "enable_einsum_ml_ordering": false
+    }
+  }
+}

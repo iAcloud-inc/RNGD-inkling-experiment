@@ -1,0 +1,8 @@
+[package]
+name = "tcp23"
+version = "0.1.0"
+edition = "2024"
+[package.metadata.furiosa-opt]
+[dependencies]
+furiosa-opt-std = { path = "../furiosa-opt/furiosa-opt-std" }
+[workspace]

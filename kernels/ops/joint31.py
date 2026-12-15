@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+import furiosa.tcl as tcl
+
+from speedgate import gateit,batch_middle,reduce_sum,typecast,binary_mul,einsum_dpe_typed,fixed_post_mlp
+
+from fastm import table_lookup
+
+@tcl.kernel
+def gathchunk(skip:f32[B,X],act:bf16[B,X],gate:bf16[Z,X],bias:f32[Z],w:f8_e4[Z,Y,Whole],gu:f32[Z],gd:f32[Z],
+          hm:tcl.MutTensor[tcl.bf16,[B,C,X]],wc2:f32[X,L],K:tcl.Axis,V:tcl.Axis,F:tcl.Axis,
+          style:tcl.constexpr[int],bcast:tcl.constexpr[bool])->bf16[B,X]:
+    gains,ids=gateit(act,gate,bias,K,style,bcast)
+    Cl=tcl.Axis(2)
+    Owner=tcl.Axis(4)
+    Chip=tcl.Axis(1)
+    Chunk=tcl.Axis(3)
+    Single=tcl.Axis(1)
+    Wide=tcl.Axis(2)
+    gather_idx:i32[Chip,B,Cl,Owner]=tcl.reshape(ids)
+    hint=tcl.compiler_hints(layout={tcl.Cluster:Cl,tcl.Partitioning:[Owner]},heuristic_hint={'broadcast_missing_partitioning_slots':True})
+    selected:f8_e4[Chip,B,Cl,Owner,Y,Whole]=tcl.gather(w,gather_idx,Z)
+    joined:f8_e4[B,Cl,Owner,Chunk,Y,F]=tcl.reshape(selected)
+    upperw:f8_e4[B,Cl,Owner,Wide,Y,F]=tcl.slice(joined,Chunk,0,output_axis=Wide)
+    lowerw:f8_e4[B,Cl,Owner,Single,Y,F]=tcl.slice(joined,Chunk,2,output_axis=Single)
+    wup:f8_e4[B,Cl,Owner,Y,X]=tcl.reshape(upperw)
+    wdn:f8_e4[B,Cl,Owner,Y,F]=tcl.reshape(lowerw)
+    idx:i16[B,K]=typecast(ids,tcl.i16)
+    uppergain:f32[B,K]=table_lookup(idx,gu)
+    lowergain:f32[B,K]=table_lookup(idx,gd)
+    act8:f8_e4[B,X]=typecast(act,tcl.f8_e4)
+    prod:f32[B,Cl,Owner,Y]=einsum_dpe_typed(wup,act8,[B,Cl,Owner,Y],tcl.f32,compiler_hints=hint)
+    row:f32[B,K,Y]=tcl.reshape(prod)
+    upper:bf16[B,K,Y]=binary_mul(row,uppergain)
+    m:bf16[B,K,F]=batch_middle(upper,gains,F)
+    mid8:f8_e4[B,K,F]=typecast(m,tcl.f8_e4)
+    mid:f8_e4[B,Cl,Owner,F]=tcl.reshape(mid8)
+    resultdn:f32[B,Cl,Owner,Y]=einsum_dpe_typed(wdn,mid,[B,Cl,Owner,Y],tcl.f32,compiler_hints=hint)
+    reduced:f32[B,K,Y]=tcl.reshape(resultdn)
+    out:bf16[B,K,Y]=binary_mul(reduced,lowergain)
+    values:f32[B,K,Y]=typecast(out,tcl.f32)
+    subtotal:f32[B,Y]=reduce_sum(values,[K],output_type=tcl.f32)
+    merged:bf16[B,Y]=typecast(subtotal,tcl.bf16)
+    row:bf16[B,X]=tcl.reshape(merged)
+    result=fixed_post_mlp(skip,row,hm,wc2)
+    return result
+
+@tcl.kernel
+def gathrow(skip:f32[B,X],act:bf16[B,X],gate:bf16[Z,X],bias:f32[Z],w:f8_e4[Z,Y,Whole],gu:f32[Z],gd:f32[Z],
+          hm:tcl.MutTensor[tcl.bf16,[B,C,X]],wc2:f32[X,L],K:tcl.Axis,V:tcl.Axis,F:tcl.Axis,
+          style:tcl.constexpr[int],bcast:tcl.constexpr[bool])->bf16[B,X]:
+    gains,ids=gateit(act,gate,bias,K,style,bcast)
+    Cl=tcl.Axis(2)
+    Owner=tcl.Axis(4)
+    Chip=tcl.Axis(1)
+    Chunk=tcl.Axis(3)
+    Single=tcl.Axis(1)
+    Wide=tcl.Axis(2)
+    gather_idx:i32[Chip,B,Cl,Owner]=tcl.reshape(ids)
+    hint=tcl.compiler_hints(layout={tcl.Cluster:Cl,tcl.Partitioning:[Owner]},heuristic_hint={'broadcast_missing_partitioning_slots':True})
+    selected:f8_e4[Chip,B,Cl,Owner,Y,Whole]=tcl.gather(w,gather_idx,Z)
+    joined:f8_e4[B,Cl,Owner,Y,Chunk,F]=tcl.reshape(selected)
+    upperw:f8_e4[B,Cl,Owner,Y,Wide,F]=tcl.slice(joined,Chunk,0,output_axis=Wide)
+    lowerw:f8_e4[B,Cl,Owner,Y,Single,F]=tcl.slice(joined,Chunk,2,output_axis=Single)
+    wup:f8_e4[B,Cl,Owner,Y,X]=tcl.reshape(upperw)
+    wdn:f8_e4[B,Cl,Owner,Y,F]=tcl.reshape(lowerw)
+    idx:i16[B,K]=typecast(ids,tcl.i16)
+    uppergain:f32[B,K]=table_lookup(idx,gu)
+    lowergain:f32[B,K]=table_lookup(idx,gd)
+    act8:f8_e4[B,X]=typecast(act,tcl.f8_e4)
+    prod:f32[B,Cl,Owner,Y]=einsum_dpe_typed(wup,act8,[B,Cl,Owner,Y],tcl.f32,compiler_hints=hint)
+    row:f32[B,K,Y]=tcl.reshape(prod)
+    upper:bf16[B,K,Y]=binary_mul(row,uppergain)
+    m:bf16[B,K,F]=batch_middle(upper,gains,F)
+    mid8:f8_e4[B,K,F]=typecast(m,tcl.f8_e4)
+    mid:f8_e4[B,Cl,Owner,F]=tcl.reshape(mid8)
+    resultdn:f32[B,Cl,Owner,Y]=einsum_dpe_typed(wdn,mid,[B,Cl,Owner,Y],tcl.f32,compiler_hints=hint)
+    reduced:f32[B,K,Y]=tcl.reshape(resultdn)
+    out:bf16[B,K,Y]=binary_mul(reduced,lowergain)
+    values:f32[B,K,Y]=typecast(out,tcl.f32)
+    subtotal:f32[B,Y]=reduce_sum(values,[K],output_type=tcl.f32)
+    merged:bf16[B,Y]=typecast(subtotal,tcl.bf16)
+    row:bf16[B,X]=tcl.reshape(merged)
+    result=fixed_post_mlp(skip,row,hm,wc2)
+    return result
+
+@tcl.kernel
+def gathblock(skip:f32[B,X],act:bf16[B,X],gate:bf16[Z,X],bias:f32[Z],w:f8_e4[Z,Y,Whole],gu:f32[Z],gd:f32[Z],
+          hm:tcl.MutTensor[tcl.bf16,[B,C,X]],wc2:f32[X,L],K:tcl.Axis,V:tcl.Axis,F:tcl.Axis,
+          style:tcl.constexpr[int],bcast:tcl.constexpr[bool])->bf16[B,X]:
+    gains,ids=gateit(act,gate,bias,K,style,bcast)
+    Cl=tcl.Axis(2)
+    Owner=tcl.Axis(4)
+    Chip=tcl.Axis(1)
+    Chunk=tcl.Axis(3)
+    Single=tcl.Axis(1)
+    Wide=tcl.Axis(2)
+    gather_idx:i32[Chip,B,Cl,Owner]=tcl.reshape(ids)
+    hint=tcl.compiler_hints(layout={tcl.Cluster:Cl,tcl.Partitioning:[Owner]},heuristic_hint={'broadcast_missing_partitioning_slots':True})
+    selected:f8_e4[Chip,B,Cl,Owner,Y,Whole]=tcl.gather(w,gather_idx,Z)
+    Slices=tcl.Axis(64)
+    Groups=tcl.Axis(36)
+    joined:f8_e4[B,Cl,Owner,Slices,Chunk,Groups,F]=tcl.reshape(selected)
+    upperw:f8_e4[B,Cl,Owner,Slices,Wide,Groups,F]=tcl.slice(joined,Chunk,0,output_axis=Wide)
+    lowerw:f8_e4[B,Cl,Owner,Slices,Single,Groups,F]=tcl.slice(joined,Chunk,2,output_axis=Single)
+    wup:f8_e4[B,Cl,Owner,Y,X]=tcl.reshape(upperw)
+    wdn:f8_e4[B,Cl,Owner,Y,F]=tcl.reshape(lowerw)
+    idx:i16[B,K]=typecast(ids,tcl.i16)
+    uppergain:f32[B,K]=table_lookup(idx,gu)
+    lowergain:f32[B,K]=table_lookup(idx,gd)
+    act8:f8_e4[B,X]=typecast(act,tcl.f8_e4)
+    prod:f32[B,Cl,Owner,Y]=einsum_dpe_typed(wup,act8,[B,Cl,Owner,Y],tcl.f32,compiler_hints=hint)
+    row:f32[B,K,Y]=tcl.reshape(prod)
+    upper:bf16[B,K,Y]=binary_mul(row,uppergain)
+    m:bf16[B,K,F]=batch_middle(upper,gains,F)
+    mid8:f8_e4[B,K,F]=typecast(m,tcl.f8_e4)
+    mid:f8_e4[B,Cl,Owner,F]=tcl.reshape(mid8)
+    resultdn:f32[B,Cl,Owner,Y]=einsum_dpe_typed(wdn,mid,[B,Cl,Owner,Y],tcl.f32,compiler_hints=hint)
+    reduced:f32[B,K,Y]=tcl.reshape(resultdn)
+    out:bf16[B,K,Y]=binary_mul(reduced,lowergain)
+    values:f32[B,K,Y]=typecast(out,tcl.f32)
+    subtotal:f32[B,Y]=reduce_sum(values,[K],output_type=tcl.f32)
+    merged:bf16[B,Y]=typecast(subtotal,tcl.bf16)
+    row:bf16[B,X]=tcl.reshape(merged)
+    result=fixed_post_mlp(skip,row,hm,wc2)
+    return result
+
+@tcl.kernel
+def gathflat(skip:f32[B,X],act:bf16[B,X],gate:bf16[Z,X],bias:f32[Z],w:f8_e4[Z,Y,Whole],gu:f32[Z],gd:f32[Z],
+          hm:tcl.MutTensor[tcl.bf16,[B,C,X]],wc2:f32[X,L],K:tcl.Axis,V:tcl.Axis,F:tcl.Axis,
+          style:tcl.constexpr[int],bcast:tcl.constexpr[bool])->bf16[B,X]:
+    gains,ids=gateit(act,gate,bias,K,style,bcast)
+    Cl=tcl.Axis(2)
+    Owner=tcl.Axis(4)
+    Chip=tcl.Axis(1)
+    Chunk=tcl.Axis(3)
+    Single=tcl.Axis(1)
+    Wide=tcl.Axis(2)
+    gather_idx:i32[Chip,B,Cl,Owner]=tcl.reshape(ids)
+    hint=tcl.compiler_hints(layout={tcl.Cluster:Cl,tcl.Partitioning:[Owner]},heuristic_hint={'broadcast_missing_partitioning_slots':True})
+    selected:f8_e4[Chip,B,Cl,Owner,Y,Whole]=tcl.gather(w,gather_idx,Z)
+    Slices=tcl.Axis(64)
+    Groups=tcl.Axis(36)
+    joined:f8_e4[B,Cl,Owner,Slices,Groups,Chunk,F]=tcl.reshape(selected)
+    upperw:f8_e4[B,Cl,Owner,Slices,Groups,Wide,F]=tcl.slice(joined,Chunk,0,output_axis=Wide)
+    lowerw:f8_e4[B,Cl,Owner,Slices,Groups,Single,F]=tcl.slice(joined,Chunk,2,output_axis=Single)
+    wup:f8_e4[B,Cl,Owner,Y,X]=tcl.reshape(upperw)
+    wdn:f8_e4[B,Cl,Owner,Y,F]=tcl.reshape(lowerw)
+    idx:i16[B,K]=typecast(ids,tcl.i16)
+    uppergain:f32[B,K]=table_lookup(idx,gu)
+    lowergain:f32[B,K]=table_lookup(idx,gd)
+    act8:f8_e4[B,X]=typecast(act,tcl.f8_e4)
+    prod:f32[B,Cl,Owner,Y]=einsum_dpe_typed(wup,act8,[B,Cl,Owner,Y],tcl.f32,compiler_hints=hint)
+    row:f32[B,K,Y]=tcl.reshape(prod)
+    upper:bf16[B,K,Y]=binary_mul(row,uppergain)
+    m:bf16[B,K,F]=batch_middle(upper,gains,F)
+    mid8:f8_e4[B,K,F]=typecast(m,tcl.f8_e4)
+    mid:f8_e4[B,Cl,Owner,F]=tcl.reshape(mid8)
+    resultdn:f32[B,Cl,Owner,Y]=einsum_dpe_typed(wdn,mid,[B,Cl,Owner,Y],tcl.f32,compiler_hints=hint)
+    reduced:f32[B,K,Y]=tcl.reshape(resultdn)
+    out:bf16[B,K,Y]=binary_mul(reduced,lowergain)
+    values:f32[B,K,Y]=typecast(out,tcl.f32)
+    subtotal:f32[B,Y]=reduce_sum(values,[K],output_type=tcl.f32)
+    merged:bf16[B,Y]=typecast(subtotal,tcl.bf16)
+    row:bf16[B,X]=tcl.reshape(merged)
+    result=fixed_post_mlp(skip,row,hm,wc2)
+    return result
+
