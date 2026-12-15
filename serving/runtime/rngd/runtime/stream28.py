@@ -65,22 +65,16 @@ def serve(sock,runner,calls):
                 continue
 
             at=len(q.tokens)
-            stash=[]
-            def defer(req,result):
-                if req is not q or stash:raise RuntimeError("unexpected deferred token")
-                stash.append(result)
-                req.last_device_token=result
-                req.tokens.append(None)
-                return []
             t0=time.perf_counter_ns()
-            runner.record_greedy=defer
+            q.defer_greedy=True
             try:
                 response=call(**m)
             finally:
-                del runner.record_greedy
-            if len(stash)!=1 or q.state.position!=at or response!={"outputs":[[]]}:
+                q.defer_greedy=False
+            if (len(q.tokens)!=at+1 or q.tokens[at] is not None or q.last_device_token is None
+                    or q.state.position!=at or response!={"outputs":[[]]}):
                 raise RuntimeError("unexpected greedy dispatch")
-            pending.append((q,at,stash[0],t0,time.perf_counter_ns()))
+            pending.append((q,at,q.last_device_token,t0,time.perf_counter_ns()))
             if len(pending)==2:flush_one()
         return 0
     except Exception as exc:

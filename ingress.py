@@ -1,6 +1,6 @@
 import os
 
-from aiohttp import web,ClientSession,ClientTimeout,ClientError,TCPConnector
+from aiohttp import ClientConnectorError,web,ClientSession,ClientTimeout,ClientError,TCPConnector
 import asyncio
 async def session(app):
     async with ClientSession(timeout=ClientTimeout(total=None,sock_connect=4,sock_read=12000),
@@ -19,7 +19,7 @@ async def forward(req):
             import re
             path+='/'+(model if re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}',model) else 'unknown')
     url='http://127.0.0.1:18080'+path
-    allowed=('Authorization','Content-Type','X-Inkling-Decode','X-Inkling-Placement')
+    allowed=('Authorization','Content-Type')
     headers={k:req.headers[k]for k in allowed if k in req.headers}
     headers['Accept-Encoding']='identity'
     if 'Content-Encoding' in req.headers:return web.Response(status=415)
@@ -27,7 +27,16 @@ async def forward(req):
     if req.content_length is not None and req.content_length>64<<20:return web.Response(status=413)
     payload=req.content if req.method=="POST" else None
     try:
-        async with req.app['http'].request(req.method,url,headers=headers,data=payload,allow_redirects=False) as res:
+        # A failed connection has not transmitted a request body. Never replay an accepted POST.
+        deadline=asyncio.get_running_loop().time()+3
+        while True:
+            try:
+                upstream=await req.app['http'].request(req.method,url,headers=headers,data=payload,allow_redirects=False)
+                break
+            except ClientConnectorError:
+                if asyncio.get_running_loop().time()>=deadline:raise
+                await asyncio.sleep(.05)
+        async with upstream as res:
             h={k:v for k,v in res.headers.items() if k.lower() in ('content-type','cache-control','x-request-id','retry-after')}
             response=web.StreamResponse(status=res.status,headers=h)
             await response.prepare(req)

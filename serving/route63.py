@@ -1,5 +1,5 @@
-def rank(p,hit,repeat,media=False,other=0,rate_penalty=0.):
-    load=max(p.active+other,p.running)
+def rank(p,hit,repeat,media=False,rate_penalty=0.):
+    load=max(p.active,p.running)
     idle=not load and not p.waiting
 
 

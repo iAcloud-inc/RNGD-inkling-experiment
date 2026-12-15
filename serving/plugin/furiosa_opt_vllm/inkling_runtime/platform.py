@@ -77,6 +77,10 @@ class InklingPlatform(Platform):
         from vllm.inputs.engine import split_enc_dec_input
 
         _, decoder = split_enc_dec_input(processed_inputs)
+        if decoder.get("type")=="multimodal":
+            # The SDK needs all RGB rows when binding a new request, including
+            # placeholders that would otherwise be stripped as cached by vLLM.
+            params.skip_reading_prefix_cache=True
         salt = decoder.get("cache_salt")
         extra = dict(params.extra_args or {})
         extra.pop("_inkling_prefix_namespace", None)

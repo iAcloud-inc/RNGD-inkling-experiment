@@ -35,12 +35,9 @@ def prepare_validated(payload,minimum,completion_key,index,known):
 def allocate(g,parts,cap=None):
     import route63
     if g.draining:return
-    elastic=g.elastic
-    peers=[p for p in g.peers if p.ok and not p.waiting and max(p.running,p.active)<p.capacity-p.reserved and (p is not g.owner or not g.vision.active)]
+    peers=[p for p in g.peers if p.ok and not p.waiting and max(p.running,p.active)<p.capacity]
     free=[p for p in peers if not p.active and not p.running]
     if len(free)>=len(parts):peers=free
-    elif not elastic:return
-    elif elastic==2 and any(max(p.running,p.active)+len(parts)<=p.capacity-p.reserved for p in peers):return
     if len(peers)<len(parts):return
 
 

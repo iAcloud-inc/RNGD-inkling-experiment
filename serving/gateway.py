@@ -1,3 +1,4 @@
+from photowide57 import MAX_IMAGES
 import msgspec,route63
 import native_request60 as native
 import hmac,stat,os,secrets,signal
@@ -37,7 +38,6 @@ class Durations:
 class Peer:
     port:int
     capacity:int=4
-    reserved:int=0
     ok:bool=False
     running:int=0
     waiting:int=0
@@ -120,7 +120,7 @@ def info(payload,chat):
     salt=payload.get('cache_salt')
     if salt is not None and (not isinstance(salt,str) or not 1<=len(salt.encode())<=1024):raise ValueError('invalid cache_salt')
     namespace=digest(salt.encode()) if salt is not None else None
-    media=False;rows=[]
+    media=False;rows=[];image_keys=[]
     if chat:
         chatlog=payload.get('messages')
         if not isinstance(chatlog,list)or not chatlog:raise ValueError('empty messages')
@@ -130,11 +130,11 @@ def info(payload,chat):
             for item in message['content'] if isinstance(message['content'],list) else []:
                 if not isinstance(item,dict):raise ValueError('invalid chat part')
                 if item.get('type')=='text' and isinstance(item.get('text'),str):continue
-                if item.get('type')!='image_url' or media or n!=1 or not isinstance(item.get('image_url'),dict):raise ValueError('expected one inline image')
+                if item.get('type')!='image_url' or len(image_keys)>=MAX_IMAGES or n!=1 or not isinstance(item.get('image_url'),dict):raise ValueError('invalid inline image count or format')
                 url=item['image_url'].get('url')
                 if not isinstance(url,str) or not url.startswith(('data:image/png;base64,','data:image/jpeg;base64,')):raise ValueError('invalid image')
                 media=True
-                image_key=digest(url.encode("utf-8"))
+                image_keys.append(digest(url.encode("utf-8")))
         signature=chatlog;batch=1
     else:
         prompt=payload.get('prompt')
@@ -152,7 +152,7 @@ def info(payload,chat):
     if batch*n>4:raise ValueError('at most four sequences per request')
     keys=[rings_index.positions(namespace,v) for v in rows if len(v)>=256 and payload.get('add_special_tokens')is False]
 
-    if media:key=digest(('image62:'+(namespace or '')+':'+image_key).encode())
+    if media:key=digest(('image62:'+(namespace or '')+':'+'+'.join(image_keys)).encode())
     elif chat:key=digest(json.dumps([MODEL,namespace,chat,signature],ensure_ascii=False,separators=(',',':'),sort_keys=True).encode())
     else:key=completion_key(namespace,signature)
     return batch*n,media,key,keys
@@ -168,23 +168,12 @@ def event_tail(tail,part):
 
     return (tail+part[-32:])[-32:]
 class Router:
-    def __init__(self,ports,vision=None,max_pending=48,wait=10,expose=False,probe=2,*,owner=None,clients=None,metrics_port=None,minimum_pool=0,reserve_vision=False,vision_pool=False):
+    def __init__(self,ports,max_pending=48,wait=10,expose=False,probe=2,*,clients=None,metrics_port=None,minimum_pool=0):
         if len(set(ports))!=len(ports) or not ports or not all(0<p<=65535 for p in ports):raise ValueError('invalid peers')
-        if vision is not None and (vision in ports or not 0<vision<65536):raise ValueError('invalid vision port')
         if max_pending<1 or wait<=0 or probe<=0:raise ValueError('invalid limits')
-        if vision_pool and (vision or owner or reserve_vision):raise ValueError('ambiguous vision routing')
-        self.vision_pool=vision_pool
         self.peers=[Peer(p) for p in ports]
-        self.vision=Peer(vision) if vision else None
         self.cv=asyncio.Condition();self.pending=0;self.limit=max_pending;self.wait=wait;self.probe_seconds=probe
         self.count=Counter();self.expose=expose
-        self.owner=next((p for p in self.peers if p.port==owner),None)
-        if owner and (not self.owner or not self.vision):raise ValueError('unknown vision engine')
-        if reserve_vision:
-            if not self.owner or not self.vision or len(self.peers)<2:
-                raise ValueError('reserving one slot requires a shared vision endpoint and a second text worker')
-            self.owner.reserved=1
-        self.reserve_vision=bool(reserve_vision)
         self.clients=clients
         self.metrics_port=metrics_port;self.minimum_pool=minimum_pool
         self.mc={}
@@ -193,9 +182,7 @@ class Router:
         self.index=None
         self.index_slots=asyncio.Semaphore(4)
         self.draining=False
-        self.elastic=1
-        self.parallel_min=int(os.getenv('INK_PARALLEL_PROMPT_MIN','0'))
-        if self.parallel_min not in range(131073):raise ValueError('invalid prompt distribution threshold')
+        self.parallel_min=1
         self.drain_root=Path(os.environ["INK_DRAIN_DIR"]) if os.environ.get('INK_DRAIN_DIR')else None
         self.latency={k:Durations()for k in ('admission','upstream_first_byte','response')}
         self.busy=0
@@ -224,7 +211,7 @@ class Router:
                 self.mounted_generation=self.storage_workers()
         except (asyncio.TimeoutError,ClientError,ValueError,OSError):self.mc={}
     @property
-    def all(self):return self.peers+([self.vision] if self.vision else [])
+    def all(self):return self.peers
     async def check(self,p):
         sampled=time.monotonic()
         try:
@@ -240,16 +227,15 @@ class Router:
             async with self.http.get(p.address+'/health',**opts) as res:
                 if res.status!=200:raise ValueError('health')
                 p.image_capable=res.headers.get('X-Inkling-Vision')=='62'
-            if p!=self.vision:
-                async with self.http.get(p.address+'/v1/models',**opts)as res:
-                    if res.status!=200 or MODEL not in {m['id']for m in (await res.json())['data']}:raise ValueError('wrong model')
-                async with self.http.get(p.address+'/metrics',**opts)as res:
-                    p.vllm={}
-                    running,waiting,p.pressure=signals(await res.text(),p.vllm) if res.status==200 else (0,0,0.)
-                    if sampled>=p.completed:
-                        p.running,p.waiting=running,waiting
-                p.throughput59(sampled)
-                p.resident=p.read_index()
+            async with self.http.get(p.address+'/v1/models',**opts)as res:
+                if res.status!=200 or MODEL not in {m['id']for m in (await res.json())['data']}:raise ValueError('wrong model')
+            async with self.http.get(p.address+'/metrics',**opts)as res:
+                p.vllm={}
+                running,waiting,p.pressure=signals(await res.text(),p.vllm) if res.status==200 else (0,0,0.)
+                if sampled>=p.completed:
+                    p.running,p.waiting=running,waiting
+            p.throughput59(sampled)
+            p.resident=p.read_index()
             p.ok=True
         except (asyncio.TimeoutError,ClientError,KeyError,ValueError,TypeError,OSError,IndexError):
             p.ok=False;p.resident=frozenset();p.known.clear()
@@ -273,25 +259,19 @@ class Router:
         n,media,key,keys=plan
         peers=self.peers
         if media:
-            peers=([p for p in self.peers if p.image_capable] if self.vision_pool
-                   else [self.vision] if self.vision else [])
-        if self.draining or not any(p.ok for p in peers) or (media and self.owner and not self.owner.ok):raise LookupError('no healthy endpoint')
+            peers=[p for p in self.peers if p.image_capable]
+        if self.draining or not any(p.ok for p in peers):raise LookupError('no healthy endpoint')
         ranking=[]
         for p in peers:
             if not p.ok:continue
-            other=0
-            if p is self.vision and self.owner:
-                if not self.owner.ok:continue
-                other=self.owner.active
-            if p is self.owner:other=self.vision.active
-            if p.active+other+n>p.capacity or p.active+n>p.capacity-p.reserved:continue
+            if p.active+n>p.capacity:continue
             hit=sum(max((length for h,length in row.items()if h in p.resident),default=0)for row in keys)
             repeat=key in p.known and time.monotonic()-p.known[key]<90
             penalty=0.
             if p.running and p.rate59 and not media:
                 rates=[z.rate59 for z in peers if z.ok and z.running==p.running and z.rate59>0]
                 if len(rates)>1:penalty=.15*(1-p.rate59/max(rates))
-            priority=route63.rank(p,hit,repeat,media,other,penalty)
+            priority=route63.rank(p,hit,repeat,media,penalty)
             ranking.append((priority,p,hit,repeat))
         if not ranking:return None
         priority,p,hit,repeat=min(ranking,key=lambda row:row[0])
@@ -360,13 +340,12 @@ class Router:
         except InvalidOption as exc:return err(400,str(exc))
         except (ValueError,KeyError,TypeError,AttributeError,RecursionError,OverflowError):return err(400,'invalid model or prompt')
         setting=None
-        if self.parallel_min and not chat and 2<=plan[0]<=len(self.peers) and req.headers.get('X-Inkling-Placement','')!='single':
+        if self.parallel_min and not chat and 2<=plan[0]<=len(self.peers):
             import parallel57
             async with self.index_slots:
                 setting=await asyncio.to_thread(parallel57.prepare_validated,payload,self.parallel_min,completion_key,self.index,plan[3])
         if (not plan[1] and plan[0]==1 and not payload.get('stream') and payload.get('temperature')==0
-                and (payload.get('max_tokens') or 0)>=16 and payload.get('logprobs') is None
-                and req.headers.get('X-Inkling-Decode','auto')!='normal'):
+                and (payload.get('max_tokens') or 0)>=16 and payload.get('logprobs') is None):
             payload['vllm_xargs']={'ink_burst59':8}
             wire=msgspec.json.encode(payload)
             self.count['burst_eligible']+=1
@@ -384,7 +363,7 @@ class Router:
             start=time.monotonic()
             self.latency['admission'].observe(start-queued)
 
-            target=self.owner if p is self.vision and self.owner else p
+            target=p
             async with self.http.post(target.address+req.path,data=wire,timeout=req['ink_response_timeout'],headers={'Content-Type':'application/json'},allow_redirects=False)as upstream:
                 if 300<=upstream.status<400:
                     self.count['upstream_errors']+=1
@@ -438,8 +417,7 @@ class Router:
                 p.active-=plan[0];self.cv.notify_all()
     @property
     def vision_workers(self):
-        if self.vision_pool:return sum(p.ok and p.image_capable for p in self.peers)
-        return int(bool(self.vision and self.vision.ok and (not self.owner or self.owner.ok)))
+        return sum(p.ok and p.image_capable for p in self.peers)
     async def health(self,r):
         ok=not self.draining and any(p.ok for p in self.peers)
         return web.json_response(dict(ready=ok,healthy=sum(p.ok for p in self.peers),total=len(self.peers),vision=self.vision_workers>0,vision_workers=self.vision_workers),status=200 if ok else 503)
@@ -466,11 +444,10 @@ class Router:
     async def ready(self,r):
         total=self.mc.get('master_total_capacity_bytes',0)
         ok=not self.draining and all(p.ok for p in self.all) and self.store_ready(total)
-        if self.vision_pool:ok=ok and self.vision_workers==len(self.peers)
-        return web.json_response(dict(ready=ok,healthy=sum(p.ok for p in self.peers),total=len(self.peers),vision=self.vision_workers>0,vision_workers=self.vision_workers,vision_reserved=int(self.reserve_vision),store_bytes=total,store_ready=self.store_ready(total),active=self.busy),status=200 if ok else 503)
+        ok=ok and self.vision_workers==len(self.peers)
+        return web.json_response(dict(ready=ok,healthy=sum(p.ok for p in self.peers),total=len(self.peers),vision=self.vision_workers>0,vision_workers=self.vision_workers,store_bytes=total,store_ready=self.store_ready(total),active=self.busy),status=200 if ok else 503)
     async def metrics(self,r):
         lines=[f'inkling_queue {self.pending}']+[f'inkling_{n}_total {v}'for n,v in sorted(self.count.items())]
-        lines.append(f'inkling_vision_reserved {int(self.reserve_vision)}')
         lines.append(f"inkling_mooncake_ready {int(self.store_ready(self.mc.get('master_total_capacity_bytes',0)))}")
         lines.extend(f'inkling_mooncake_{k} {v}' for k,v in self.mc.items())
         for name,hist in self.latency.items():lines.extend(hist.report('inkling_'+name+'_seconds'))
@@ -487,14 +464,14 @@ class Router:
             return web.json_response({'error':{'message':'Model not found','type':'invalid_request_error',
                 'param':'model','code':'model_not_found'}},status=404)
         if not any(p.ok for p in self.peers):return err(503,'unavailable')
-        vision=bool(self.vision_pool or self.vision)
+        vision=self.vision_workers>0
         model=dict(id=MODEL,object='model',created=self.created,owned_by='local',
             name='Inkling 2 Mini (RNGD)',api='chat_completions',reasoning=True,
             thinking_levels=['off','minimal','low','medium','high','xhigh'],default_thinking_level='medium',
             max_model_len=131072,context_window=131072,max_output_tokens=16384,
             input=['text','image'] if vision else ['text'],
             capabilities=dict(vision=vision,tool_calls=True,reasoning=True,streaming=True),
-            max_images_per_request=int(vision),
+            max_images_per_request=MAX_IMAGES if vision else 0,
             supported_reasoning_efforts=['none','minimal','low','medium','high','xhigh','max'],
             reasoning_effort_aliases={'off':'none'},default_reasoning_effort='medium',
             **({'image_without_tools_default_reasoning_effort':'none'} if vision else {}))
@@ -634,9 +611,9 @@ def clients(path):
     return result
 async def serve(a):
     ports=list(map(int,a.backends.split(',')))
-    if a.port in ports or a.vision in ports or a.vision==a.port:raise ValueError('duplicate port')
-    gw=Router(ports,a.vision,expose=a.test_headers,wait=a.wait,max_pending=a.max_pending,owner=a.vision_owner,
-              clients=clients(a.credentials),metrics_port=a.store_metrics,minimum_pool=a.pool_gib<<30,reserve_vision=a.reserve_vision,vision_pool=a.vision_pool)
+    if a.port in ports:raise ValueError('duplicate port')
+    gw=Router(ports,wait=a.wait,max_pending=a.max_pending,
+              clients=clients(a.credentials),metrics_port=a.store_metrics,minimum_pool=a.pool_gib<<30)
     if os.getenv("INK_TEXT_INDEX"):
         from textindex57 import TextIndex
         gw.index=TextIndex(os.environ["INK_TEXT_INDEX"])
@@ -667,14 +644,9 @@ if __name__=='__main__':
     cli.add_argument('--backends',required=True)
     cli.add_argument('--credentials',required=True)
     cli.add_argument('--port',type=int,default=18080)
-    cli.add_argument('--vision',type=int)
-    cli.add_argument('--vision-pool',action='store_true')
-    cli.add_argument('--vision-owner',type=int)
-    cli.add_argument('--reserve-vision',action='store_true')
     cli.add_argument('--store-metrics',type=int)
     cli.add_argument('--pool-gib',type=int,default=0)
     cli.add_argument('--wait',type=float,default=60)
     cli.add_argument('--drain',type=float,default=360)
     cli.add_argument('--max-pending',type=int,default=48)
-    cli.add_argument('--test-headers',action='store_true')
     asyncio.run(serve(cli.parse_args()))

@@ -121,8 +121,8 @@ def prepare_tables(stage, model):
         with path.open('r+b') as f:
             size = int.from_bytes(f.read(8), 'little')
             header = json.loads(f.read(size))
-            order = ('residual_sha256', 'embedding_sha256', 'inverse_sha256',
-                     'format', 'embedding_gain_sha256')
+            order = ('inverse_sha256', 'embedding_sha256', 'embedding_gain_sha256',
+                     'format', 'residual_sha256')
             header['__metadata__'] = {k: header['__metadata__'][k] for k in order}
             encoded = json.dumps(header, separators=(',', ':')).encode()
             if len(encoded) > size:

@@ -29,7 +29,6 @@ def audit():
             if not local:public.append([sessions[session],endpoint])
     wanted={c['master_port']:'master',c['master_metrics_port']:'master',c['gateway_port']:'gateway'}
     wanted.update({c['engine_port_base']+i:'npu'+str(i)for i in c['cards']})
-    if c['vision_card'] is not None:wanted[c['vision_port']]='vision'
     mismatch=[port for port,name in wanted.items()if owners.get(port)!=name]
     oncard={}
     rows=subprocess.check_output(['furiosa-smi','ps'],text=True,timeout=20)
@@ -63,13 +62,13 @@ def audit():
     except urllib.error.HTTPError as e:unauthenticated=e.code
     except OSError:pass
     versions=stack.read(stack.ROOT/'locks/http-env.json')
-    report=dict(phase=s['phase'],vision_pool=c.get('vision_pool',False),mixed_kv=c['mixed_kv'],history=c['history'],reserve_vision=c['reserve_vision'],vision_snapshots=c['vision_snapshots'],vision_device_snapshots=c['vision_device_snapshots'],mixed_width=c['mixed_width'],mixed_period=c['mixed_period'],setting_mismatch=drift,ready=ready,services=len(sessions),missing=missing,unexpected_listeners=public,
+    report=dict(phase=s['phase'],mixed_kv=c['mixed_kv'],history=c['history'],vision_snapshots=c['vision_snapshots'],vision_device_snapshots=c['vision_device_snapshots'],mixed_width=c['mixed_width'],mixed_period=c['mixed_period'],setting_mismatch=drift,ready=ready,services=len(sessions),missing=missing,unexpected_listeners=public,
         unmatched_ports=mismatch,checks_tcp=len(owners),ports=wanted,devices=oncard,
         unmatched_cards=bad_cards,credentials_private=private,without_key=unauthenticated,
         version={k:v for k,v in versions.items() if k.lower() in ('vllm','furiosa-opt-vllm')},
         driver=subprocess.check_output(['furiosa-smi','--version'],text=True).strip(),
         failures=s.get('failures',{}),time_utc=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()))
-    report['ok']=bool((not c.get('vision_pool') or ready.get('vision_workers')==len(c['cards'])) and ready.get('ready') and ready.get('vision_reserved')==int(c['reserve_vision']) and not (missing or public or mismatch or bad_cards or drift) and private and unauthenticated==401)
+    report['ok']=bool((ready.get('vision_workers')==len(c['cards'])) and ready.get('ready') and not (missing or public or mismatch or bad_cards or drift) and private and unauthenticated==401)
     print(json.dumps(report,indent=2))
     return 0 if report['ok']else 1
 if __name__=='__main__':sys.exit(audit())

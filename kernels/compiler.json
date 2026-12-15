@@ -361,6 +361,12 @@
       "scheduler_prioritize_interchip_dependencies": true
     }
   },
+  "b606d2590508": {
+    "extra_config": {
+      "coalesce_tensors_by_common_split": true,
+      "enable_einsum_fusion": true
+    }
+  },
   "be08b221534b": {
     "expected_total_beam_states": 10000,
     "extra_config": {

@@ -139,8 +139,11 @@ class ImageBank:
         self.engine=engine
         self.vision=Vision(engine.device,engine.folder)
         self.used={}
-        assert tuple(engine.input_residual.shape)==(201088,2304)
-        assert tuple(engine.input_inverse.shape)==(3142,64)
+        self.owners={}
+        from photowide57 import FIRST_IMAGE_PAGE, BANK_PAGES, PAGE_ROWS
+        self.pages = range(FIRST_IMAGE_PAGE, FIRST_IMAGE_PAGE + BANK_PAGES)
+        assert tuple(engine.input_residual.shape)==(self.pages.stop * PAGE_ROWS,2304)
+        assert tuple(engine.input_inverse.shape)==(self.pages.stop,PAGE_ROWS)
         self.put=program('put56_64',engine.device)
     def install(self,rgb,active):
         data,n=inputs50(rgb,self.vision.w)
@@ -149,7 +152,7 @@ class ImageBank:
         pages=(count+63)//64
         def free():
             taken={x//64 for ids in self.used.values() for x in ids}
-            return [i for i in range(3126,3142) if i not in taken]
+            return [i for i in self.pages if i not in taken]
         slots=free()
         while len(slots)<pages:
             old=next((k for k in self.used if k not in active),None)
@@ -166,18 +169,36 @@ class ImageBank:
             self.put(result[j*64:(j+1)*64],ids.to(dev),torch.tensor([idx],dtype=torch.int32).to(dev),self.engine.input_residual,self.engine.input_inverse)
         ft.current_stream(dev).synchronize()
         return batches[:count]
-    def bind(self,tokens,namespace,active):
+    def bind(self,tokens,namespace,active,features):
+        import base64
+        from photowide57 import decode, request_key, validate_spans, MAX_IMAGES
+        if not 1<=len(features)<=MAX_IMAGES:
+            raise ValueError('invalid multimodal input count')
+        spans=[(at,n,ns) for at,n,ns,_ in features]
+        if hashlib.sha256(request_key(spans).encode()).hexdigest()!=namespace:
+            raise ValueError('image request namespace mismatch')
+        validate_spans(tokens, [(at,n) for at,n,_ in spans])
         start=time.perf_counter()
-        if not namespace or not re.fullmatch('[0-9a-f]{64}',namespace):raise ValueError('Missing image cache salt')
-        hit=namespace in self.used
-        if not hit:
-            f=ROOT/'work'/'visionwide57'/(namespace+'.rgb')
-            from photowide57 import decode
-            w,h,pixels=decode(f.read_bytes(),namespace)
-            rgb=torch.frombuffer(bytearray(pixels),dtype=torch.uint8).view(h,w,3)
-            self.used[namespace]=self.install(rgb,active)
-        ids=self.used[namespace]=self.used.pop(namespace)
-        at=tokens.index(200054)
-        assert at>0 and tokens[at-1]==200005 and tokens[at:at+len(ids)]==[200054]*len(ids) and tokens.count(200054)==len(ids)
-        print('V50_BIND',namespace[:12],len(ids),ids[0],int(hit),round((time.perf_counter()-start)*1000,3),flush=True)
-        return tokens[:at]+ids+tokens[at+len(ids):]
+        # Each vLLM multimodal hash identifies the actual resized pixels and tenant.
+        # Pin live pages, including earlier features of the request being installed.
+        self.owners={k:v for k,v in self.owners.items() if k in active}
+        required={ns for _,_,ns in spans}
+        pinned=required.union(*self.owners.values())
+        result=list(tokens)
+        hits=0
+        for at,n,ns,data in features:
+            if ns in self.used:
+                rows=self.used[ns]=self.used.pop(ns)
+                hits+=1
+            else:
+                w,h,pixels=decode(base64.b64decode(data,validate=True),ns)
+                rgb=torch.frombuffer(bytearray(pixels),dtype=torch.uint8).view(h,w,3)
+                rows=self.install(rgb,pinned)
+                self.used[ns]=rows
+            if len(rows)!=n:
+                raise ValueError('unexpected image feature count')
+            result[at:at+n]=rows
+        self.owners[namespace]=required
+        print('VISION_BIND',len(features),sum(n for _,n,_ in spans),hits,
+              round((time.perf_counter()-start)*1000,3),flush=True)
+        return result

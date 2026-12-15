@@ -1091,8 +1091,40 @@ def _build_paged(engine, state, operands, width, emit, share_prefix, batch_proje
     return _capture_traversal(engine, state, cap, prepared, conv, completed, width, emit, run_attention, prefill=prefill, inline_ids=inline_ids)
 
 
+def _decode_weights(owner, width):
+    """Bind calibrated expert scales at graph capture. Preserve the prefill weights."""
+    import json
+    from pathlib import Path
+
+    if not hasattr(owner, "_decode_banks"):
+        owner._decode_banks = {}
+        owner._decode_coefficients = json.loads(Path(__file__).with_name("decode_gains.json").read_bytes())
+    if str(width) not in owner._decode_coefficients:
+        return owner
+    if width not in owner._decode_banks:
+        factors = torch.tensor(owner._decode_coefficients[str(width)], dtype=torch.float32)
+        if factors.shape != (18, 2, 128) or not torch.isfinite(factors).all():
+            raise ValueError("Invalid expert calibration")
+        bank = owner.prepared.copy()
+        for layer in range(18):
+            if owner.variants[layer] != "store" or owner.imode:
+                raise ValueError("Expert calibration requires FP8 storage")
+            args = list(bank[layer])
+            for side, slot in enumerate((3, 5)):
+                scale = args[slot]
+                correction = factors[layer, side].to(scale.dtype).reshape(scale.shape)
+                args[slot] = (scale.cpu() * correction).to(scale.device)
+            bank[layer] = args
+        owner._decode_banks[width] = bank
+    result = copy.copy(owner)
+    result.prepared = owner._decode_banks[width]
+    return result
+
+
 def _capture_traversal(engine, state, cap, prepared, conv, completed, width, emit, attend, *, prefill=False, inline_ids=False):
     shadow = copy.copy(engine)
+    boost = engine.boost if prefill else _decode_weights(engine.boost, width)
+    shadow.boost = boost
     shadow.ops = copy.copy(engine.ops)
     shadow.ops.prefill = prefill
     single_decode = width == 1 and not prefill
@@ -1108,7 +1140,7 @@ def _capture_traversal(engine, state, cap, prepared, conv, completed, width, emi
     def decoder(kernel, axes, *args):
         if hasattr(cap,"selected56") and kernel.__name__=="prepare_prefill_conv_history":
             name="valid56_"+str(width)
-            return tuple(cap.emit_runnable(engine.boost.image(name),[*args,cap.selected56],name))
+            return tuple(cap.emit_runnable(boost.image(name),[*args,cap.selected56],name))
         if shadow._region=="sum" and kernel.__name__=="folded_post":
             from decoder_state import reduce_post
             kernel=reduce_post
@@ -1116,10 +1148,10 @@ def _capture_traversal(engine, state, cap, prepared, conv, completed, width, emi
         return tuple(cap.emit(compiled, args, label=kernel.__name__))
 
     def expert(layer, activation):
-        if ((not prefill or (width==4 and os.getenv("INK_PREFILL_EXPERT")=="1")) and layer<20 and layer not in engine.boost.exact and engine.boost.modes!="base" and width in (1,2,4)
-                and not (width==4 and layer in engine.boost.native_four)
-                and (width==1 or engine.boost.variants[layer]!="dense")):
-            result=engine.boost.expert(cap,layer,activation,width)
+        if ((not prefill or (width==4 and os.getenv("INK_PREFILL_EXPERT")=="1")) and layer<20 and layer not in boost.exact and boost.modes!="base" and width in (1,2,4)
+                and not (width==4 and layer in boost.native_four)
+                and (width==1 or boost.variants[layer]!="dense")):
+            result=boost.expert(cap,layer,activation,width)
             if prefill and result.ndim==3:
                 from decoder_state import ordered_expert_sum
                 return decoder(ordered_expert_sum,dict(T=width,K=8,D=2304),result)[0]
@@ -1132,9 +1164,9 @@ def _capture_traversal(engine, state, cap, prepared, conv, completed, width, emi
                 for at in range(0,width,256):
                     sub=activation[at:at+256]
                     route="exact_256_16_32_0_slim"
-                    order=cap.emit_runnable(engine.boost.image(route),(sub,*weights[:2]),route)
+                    order=cap.emit_runnable(boost.image(route),(sub,*weights[:2]),route)
                     name="mxgroup_256_8_32_slim"
-                    parts.append(cap.emit_runnable(engine.boost.image(name),(sub,*order,*weights[2:]),name)[0])
+                    parts.append(cap.emit_runnable(boost.image(name),(sub,*order,*weights[2:]),name)[0])
                 return experts.join_rows(parts, bind_expert, engine.expert_modules, engine.device)
             if width>256:
                 cells=int(os.getenv("INK_ROW_CELLS","32"))
@@ -1142,12 +1174,12 @@ def _capture_traversal(engine, state, cap, prepared, conv, completed, width, emi
                 shape=f"{width}_{16 if cells==32 else 8}_{cells}"
             if width==256 and layer<20 and os.getenv("INK_GROUP16")=="1":shape="256_8_16"
             tile48=(width==1024 and layer<20 and os.getenv("INK_PREFILL_TILE")=="48"
-                    and os.getenv("INK_GATHER")=="fixboth" and engine.boost.variants.get(layer)=="store"
+                    and os.getenv("INK_GATHER")=="fixboth" and boost.variants.get(layer)=="store"
                     and width>=int(os.getenv("INK_GATHER_MIN","0")) and layer<int(os.getenv("INK_EXACT_FROM","20")))
             if tile48:shape="1024_16_48"
             suffix="_"+shape+"_0_slim"
             route=("tileexact" if tile48 else "exact")+suffix
-            schedule=cap.emit_runnable(engine.boost.image(route),(activation,*weights[:2]),route)
+            schedule=cap.emit_runnable(boost.image(route),(activation,*weights[:2]),route)
             if layer>=20:
                 lanes=int(os.environ["INK_MX_GROUP"])
                 if width==1024 and os.getenv("INK_MX_1024"):
@@ -1163,12 +1195,12 @@ def _capture_traversal(engine, state, cap, prepared, conv, completed, width, emi
                         policy=policy[5:]
                     if policy not in ("slim","std","overlap"):raise ValueError(policy)
                     name=name.rsplit("_",1)[0]+"_"+policy
-                return cap.emit_runnable(engine.boost.image(name),(activation,*schedule,*weights[2:]),name)[0]
+                return cap.emit_runnable(boost.image(name),(activation,*schedule,*weights[2:]),name)[0]
             kind=os.getenv("INK_GATHER")
             if kind not in ("packed","process","earlyup","staged","fixup","fixdn","fixboth","keepact"):raise ValueError(kind)
             if os.getenv("INK_GATHER_MIN") and width<int(os.environ["INK_GATHER_MIN"]):kind="packed"
             if os.getenv("INK_EXACT_FROM") and layer>=int(os.environ["INK_EXACT_FROM"]):kind="packed"
-            if engine.boost.variants.get(layer)!="store":kind="packed"
+            if boost.variants.get(layer)!="store":kind="packed"
             if kind in ("earlyup","staged") and shape not in ("64_8_8","256_8_16"):kind="process"
             name=kind+suffix
             if kind=="fixboth" and shape=="1024_16_32":
@@ -1178,11 +1210,11 @@ def _capture_traversal(engine, state, cap, prepared, conv, completed, width, emi
                 else:
                     if tune not in ("slim","overlap","std","early","tunequeue","fast"):raise ValueError(tune)
                     name=name.rsplit("_",1)[0]+"_"+tune
-            params=weights[2:] if kind=="packed" else engine.boost.prepared[layer][2:]
-            return cap.emit_runnable(engine.boost.image(name),(activation,*schedule,*params),name)[0]
+            params=weights[2:] if kind=="packed" else boost.prepared[layer][2:]
+            return cap.emit_runnable(boost.image(name),(activation,*schedule,*params),name)[0]
         if prefill and width>=8 and layer>=20 and os.getenv("INK_MX_PREFILL")=="1":
             name="mxfast_4_std"
-            rows=[cap.emit_runnable(engine.boost.image(name),(activation[t:t+4],*weights),name)[0] for t in range(0,width,4)]
+            rows=[cap.emit_runnable(boost.image(name),(activation[t:t+4],*weights),name)[0] for t in range(0,width,4)]
             return experts.join_rows(rows,bind_expert,engine.expert_modules,engine.device)
         if prefill and layer<20 and width>int(os.getenv("INK_NV_TILE","16")):
             tile=int(os.getenv("INK_NV_TILE","16"))
@@ -1193,7 +1225,7 @@ def _capture_traversal(engine, state, cap, prepared, conv, completed, width, emi
         if (layer>=20 and width in (1,2,4) and os.getenv("INK_MX")=="fast"
                 and (not prefill or os.getenv("INK_MX_PREFILL")=="1")):
             name=f"mxfast_{width}_std"
-            return cap.emit_runnable(engine.boost.image(name),(activation,*weights),name)[0]
+            return cap.emit_runnable(boost.image(name),(activation,*weights),name)[0]
         if layer < 20:
             if width > 1:
                 if width==2 and not prefill and os.getenv("INKLING_MOE_ACT")=="bf16":
@@ -1233,16 +1265,16 @@ def _capture_traversal(engine, state, cap, prepared, conv, completed, width, emi
     shadow.head = lambda hidden: hidden
     if hasattr(cap,'team'):
         from team import install
-        install(engine.boost,shadow,cap)
-    if single_decode and hasattr(cap,'single_refs') and engine.boost.group:
+        install(boost,shadow,cap)
+    if single_decode and hasattr(cap,'single_refs') and boost.group:
         from grouped import group_decode
-        group_decode(engine.boost,shadow,cap,virtual_state)
-    if single_decode and hasattr(cap,'single_refs') and engine.boost.rapid:
+        group_decode(boost,shadow,cap,virtual_state)
+    if single_decode and hasattr(cap,'single_refs') and boost.rapid:
         from grouped import join_layer
-        join_layer(engine.boost,shadow,cap)
+        join_layer(boost,shadow,cap)
     if (width in (1,2,4) and not prefill and str(width) in os.getenv('INK_CROSS_LANES','').split(',')) or (prefill and width in (4,8) and os.getenv("INK_CROSS_PREFILL")=="1"):
         from team import cross_group
-        cross_group(engine.boost,shadow,cap,width)
+        cross_group(boost,shadow,cap,width)
 
 
 
@@ -1256,8 +1288,8 @@ def _capture_traversal(engine, state, cap, prepared, conv, completed, width, emi
     if emit:
         outputs.append(hidden)
         if inline_ids:
-            if engine.boost.rank and width in engine.boost.headwidths and not prefill:
-                picked=engine.boost.pick(cap,hidden,engine.head.weight)
+            if boost.rank and width in boost.headwidths and not prefill:
+                picked=boost.pick(cap,hidden,engine.head.weight)
             elif engine.head.screened is not None and width == 1:
                 picked = engine.head.screened.emit(cap,hidden)
             else:

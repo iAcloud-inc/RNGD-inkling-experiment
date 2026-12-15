@@ -45,6 +45,11 @@ class ServingScheduler(InklingScheduler):
             path.parent.mkdir(exist_ok=True,parents=True)
             self._clock=path.open('x',buffering=1)
     def add_request(self,request,*args,**kwargs):
+        params=request.sampling_params
+        if params is not None and params.repetition_detection is None:
+            from vllm.sampling_params import RepetitionDetectionParams
+            params.repetition_detection=RepetitionDetectionParams(
+                min_pattern_size=8, max_pattern_size=128, min_count=5)
         idle=not self.requests
         if idle:
             from pathlib import Path
@@ -249,3 +254,13 @@ class ServingScheduler(InklingScheduler):
         start=time.perf_counter_ns()
         try:return super().update_from_output(*args,**kwargs)
         finally:print('emit',start,time.perf_counter_ns(),0,file=self._clock)
+
+    def _update_request_with_output(self,request,*args,**kwargs):
+        result=super()._update_request_with_output(request,*args,**kwargs)
+        if result[1] and request.stop_reason=="repetition_detected":
+            tokens=request.output_token_ids
+            for width in range(8,min(128,len(tokens)//5)+1):
+                if all(tokens[-k]==tokens[-k-width] for k in range(1,4*width+1)):
+                    print("INK_REPETITION output=%d width=%d repeats=5" % (len(tokens),width),flush=True)
+                    break
+        return result

@@ -10,7 +10,7 @@ class Mock:
         self.reserved=asyncio.Event();self.barrier=asyncio.Event()
         self.drop=False
     async def handle(self,r):
-        if r.path=='/health':return web.Response(status=200 if self.ok else 503)
+        if r.path=='/health':return web.Response(status=200 if self.ok else 503,headers={'X-Inkling-Vision':'62'})
         if r.path=='/v1/models':return web.json_response(dict(data=[dict(id=self.model)]))
         if r.path=='/metrics':
             return web.Response(text=f'vllm:num_requests_waiting{{model_name="{MODEL}"}} {self.queue}\nvllm:num_requests_running {self.busy}\nvllm:kv_cache_usage_perc 0.25\n')
@@ -66,39 +66,21 @@ class Mock:
         app=web.Application()
         app.router.add_route('*','/{tail:.*}',self.handle)
         return app
-def reservation():
-    import parallel57
-    gw=Router([18100,18101],18108,owner=18101,reserve_vision=True)
-    for peer in gw.all:peer.ok=True
-    assert gw.owner.reserved==1 and gw.peers[0].reserved==0 and gw.vision.reserved==0
-    first=gw.choose((4,False,'long',[]))
-    assert first[0] is gw.peers[0] and gw.peers[0].active==4
-    assert gw.choose((4,False,'blocked',[]))is None
-    assert gw.choose((3,False,'fits',[]))[0] is gw.owner
-    assert gw.choose((1,False,'text',[]))is None
-    assert gw.choose((1,True,'image',[]))[0] is gw.vision
-    assert gw.choose((1,True,'next',[]))is None
-    gw.peers[0].active=0;gw.vision.active=0
-    parts=[(b'payload',(1,False,'item'+str(i),[]))for i in range(2)]
-    assert parallel57.allocate(gw,parts)is None
-    gw.owner.active=2
-    assert {p.port for p in parallel57.allocate(gw,parts)}=={18100,18101}
-    assert gw.owner.active==3
-    gw.owner.active=0;gw.peers[0].active=4
-    assert gw.choose((1,True,'image',[]))[0]is gw.vision
-    assert gw.choose((3,False,'also fits',[]))[0] is gw.owner
-    normal=Router([18100,18101],18108,owner=18101)
-    for peer in normal.all:peer.ok=True
-    assert normal.choose((4,False,'long',[]))
-    assert normal.choose((4,False,'long',[]))
-    assert normal.choose((1,True,'image',[]))is None
-    try:Router([18100],18108,owner=18100,reserve_vision=True)
-    except ValueError:pass
-    else:raise AssertionError('B4 needs one worker with four text slots')
-    print('verified shared-card reservation and full-capacity default',flush=True)
+def combined_capacity():
+    gw=Router([18100,18101])
+    for p in gw.peers:p.ok=p.image_capable=True
+    first=gw.choose((4,False,'text',[]))[0]
+    image=gw.choose((1,True,'image',[]))[0]
+    assert first is not image
+    assert gw.choose((3,False,'also fits',[]))[0] is image
+    assert gw.choose((1,True,'blocked',[])) is None
+    image.active=0
+    image.image_capable=False
+    assert gw.choose((1,True,'blocked',[])) is None
+    assert gw.choose((4,False,'text',[]))[0] is image
 
 async def main():
-    reservation()
+    combined_capacity()
     stats={}
     async with contextlib.AsyncExitStack()as ctx:
         ms=[Mock(i) for i in range(8)]
@@ -154,11 +136,28 @@ async def main():
         await submit('wrong',400,stream='y')
         await submit('wrong',400,prompt_embeds='x')
         await submit('wrong',400,cache_salt='')
+        def image_plan(names,tenant=b'test'):
+            images=[dict(type='image_url',image_url=dict(url='data:image/png;base64,'+n)) for n in names]
+            messages=[dict(role='user',content=images[:1]),dict(role='assistant',content='OK'),
+                      dict(role='user',content=images[1:]+[dict(type='text',text='Read in order')])]
+            return parse(json.dumps(dict(model=MODEL,messages=messages)).encode(),tenant,True)[1]
+        a,b='QUJD','REVG'
+        assert all(image_plan([a]*count)[1] for count in (1,2,3,4))
+        assert len({image_plan([a,b])[2],image_plan([b,a])[2],image_plan([a,a])[2],
+                    image_plan([a,b],b'second')[2]})==4
+        try:
+            image_plan([a]*5)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('gateway accepted five images')
+        for peer in route.peers:peer.image_capable=False
         for item,status in [({'type':'image_url','image_url':{'url':'https://example.invalid'}},400),
                             ({'type':'image_url','image_url':{'url':'data:image/png;base64,abc'}},503),
                             ({'type':'audio_url'},400)]:
             async with cli.post(server.make_url('/v1/chat/completions'),json=dict(model=MODEL,messages=[dict(role='user',content=[item])]))as r:
                 assert r.status==status
+        await route.refresh()
         await submit([200054],400)
         await submit('<|unused_200054|>',400)
         await submit([123],400,max_tokens=True)
@@ -262,8 +261,6 @@ async def main():
         await submit([[9898]*300]+docs[:2],expect=503,**opts)
         assert empty() and sum(m.calls for m in ms)<=before+3
         await route.refresh()
-        async with cli.post(url,json=dict(model=MODEL,prompt=docs,**opts),headers={'X-Inkling-Placement':'single'})as r:
-            assert r.status==200 and len((await r.json())['choices'])==4
         assert route.count['distributed_requests']==3
         import tempfile
         with tempfile.TemporaryDirectory()as tmpdir:

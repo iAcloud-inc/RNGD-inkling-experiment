@@ -6,6 +6,7 @@ import furiosa.tcl as tcl
 
 HIDDEN_SIZE = 2304
 EMBEDDING_ROWS = 201024
+INPUT_TABLE_ROWS = 204160
 VOCAB_SIZE = 200058
 RMS_NORM_EPS = 1e-6
 _RMS_GROUP_WIDTH = 16
@@ -93,7 +94,7 @@ def inkling_input_lookup(
     attn_norm_weight: tcl.bf16[D],
 ) -> (tcl.bf16[T, D], tcl.bf16[T, D]):
     """Return the layer-0 residual and shared Q/K/V input for in-bounds token IDs."""
-    tcl.static_assert(V.size == EMBEDDING_ROWS + 64)
+    tcl.static_assert(V.size == INPUT_TABLE_ROWS)
     tcl.static_assert(D.size == HIDDEN_SIZE)
     residual: tcl.bf16[T, D] = tcl.gather(residual_table, token_ids, V)
     tcl.static_assert(Lane.size == 64)

@@ -115,7 +115,7 @@ class InklingWorker(WorkerBase):
         namespaces = {}
         cursor = {}
         for request in schedule.scheduled_new_reqs:
-            if request.prompt_token_ids is None or request.mm_features or request.sampling_params is None:
+            if request.prompt_token_ids is None or  request.sampling_params is None:
                 raise ValueError("Inkling requires a text token prompt and generation sampling parameters")
             params = request.sampling_params
             namespace = (params.extra_args or {}).get("_inkling_prefix_namespace")
@@ -130,7 +130,19 @@ class InklingWorker(WorkerBase):
                 options += (params.num_logprobs,)
                 if params.logprob_token_ids:
                     options += (list(params.logprob_token_ids),)
-            new.append((request.req_id, request.prompt_token_ids, options))
+            if request.mm_features:
+                import base64
+                features=[]
+                for f in request.mm_features:
+                    if f.modality!="image" or f.data is None:
+                        raise ValueError("expected uncached image features")
+                    rgb=f.data["rgb"].data
+                    features.append((f.mm_position.offset,f.mm_position.length,
+                                     f.mm_hash or f.identifier,
+                                     base64.b64encode(rgb.numpy()).decode("ascii")))
+                new.append((request.req_id, request.prompt_token_ids, options, features))
+            else:
+                new.append((request.req_id, request.prompt_token_ids, options))
             cursor[request.req_id] = request.num_computed_tokens
             page_updates.append((request.req_id, self._full_attention_blocks(request.block_ids), True))
         cached = schedule.scheduled_cached_reqs
@@ -145,8 +157,8 @@ class InklingWorker(WorkerBase):
         if new and encoder is not None:
             # The base list is immutable after publication. Commit only after the peer accepts the frame.
             encoder = copy(encoder)
-            new = [(req_id, (tokens if req_id in namespaces else encoder.encode(tokens)), params)
-                   for req_id, tokens, params in new]
+            new = [(req_id, (tokens if req_id in namespaces else encoder.encode(tokens)), params, *media)
+                   for req_id, tokens, params, *media in new]
         result = self._call("schedule", new=new, finished=list(schedule.finished_req_ids),
                             preempted=list(schedule.preempted_req_ids or ()), requests=requests, page_updates=page_updates,
                             **({"prefix_namespaces": namespaces} if namespaces else {}))

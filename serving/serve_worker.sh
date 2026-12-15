@@ -33,7 +33,7 @@ if [[ "${INK_MATCH_RINGS:-1}" == 1 ]];then
 fi
 extra=()
 if [[ "${INK_ENABLE_VISION:-0}" == 1 ]]; then
-    extra+=(--middleware vision_renderer61.VisionLeaseMiddleware)
+    extra+=(--middleware vision_renderer61.VisionLeaseMiddleware --limit-mm-per-prompt '{"image":4}')
 fi
 if [[ "${INK_CHAT:-0}" == 1 ]]; then
     extra+=(--reasoning-parser inkling --enable-auto-tool-choice --tool-call-parser inkling)

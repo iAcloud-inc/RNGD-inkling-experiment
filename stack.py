@@ -25,7 +25,7 @@ def write(p,x):
     tmp.replace(p)
 def now():
     return time.monotonic()
-def config(cards=None,vision=None,store=None,history=None,vision_snapshots=None,reserve_vision=None,mixed_prefill=None,mixed_kv=None):
+def config(cards=None,store=None,history=None,vision_snapshots=None,mixed_prefill=None,mixed_kv=None):
     c=read(ROOT/'stack.json')
     if vision_snapshots is not None:c['vision_snapshots']=vision_snapshots
     if c['vision_snapshots'] not in (2,4):raise ValueError('vision snapshots must be 2 or 4')
@@ -42,33 +42,21 @@ def config(cards=None,vision=None,store=None,history=None,vision_snapshots=None,
     if c['history']=='full':c['cache_namespace']+='-full'
     if cards is not None:
         c['cards']=list(map(int,cards.split(',')))
-        if c['vision_card'] not in c['cards']:c['vision_card']=None
-    if vision is not None:
-        c['vision_pool']=vision=='all'
-        c['vision_card']=None if vision in ('all','off') else int(vision)
-    if type(c.get('vision_pool',False))!=bool or (c.get('vision_pool') and c['vision_card'] is not None):
-        raise ValueError('select shared vision pool or dedicated card')
     if store:c['store_gib']=list(map(int,store.split(',')))
     ids=c['cards']
     if not ids or len(set(ids))!=len(ids) or any(type(i)!=int or i not in range(8) for i in ids):raise ValueError('cards must be distinct in 0..7')
-    if reserve_vision is not None:c['reserve_vision']=reserve_vision
-    if type(c['reserve_vision'])!=bool:raise ValueError('reserve_vision must be boolean')
-    if c['reserve_vision'] and (c['vision_card'] is None or len(ids)<2):raise ValueError('reserving a slot requires vision and at least two cards to serve B4')
-    if c['vision_card'] is not None and c['vision_card'] not in ids:raise ValueError('vision worker needs a selected device')
     if not 1<=len(c['store_gib'])<=4 or any(type(k)!=int or not 4<=k<=256 for k in c['store_gib']):raise ValueError('expected 1..4 pool sizes in GiB')
     if not (0.2<c['eviction_high_watermark']<1 and 0<c['eviction_ratio']<.5):raise ValueError('eviction settings')
     if c['model']!='inkling-rngd':raise ValueError('served model')
     if not 1<=c['launch_parallelism']<=8:raise ValueError('parallelism')
-    for k in ('queue_limit','queue_timeout','shutdown_grace','startup_timeout','document_tokens','vision_tokens','vision_decode_threads'):
+    for k in ('queue_limit','queue_timeout','shutdown_grace','startup_timeout'):
         if type(c[k])!=int or c[k]<1:raise ValueError(k)
-    if type(c.get('parallel_prompt_min'))is not int or c['parallel_prompt_min']not in range(131073):raise ValueError('parallel_prompt_min must be in 0..131072')
     if max(c['document_tokens'],c['vision_tokens'])>1023:raise ValueError('image token limit')
     ports=list(listeners(c))
     if len(set(ports))!=len(ports) or any(type(i)!=int or not 1024<=i<=65535 for i in ports):raise ValueError('use distinct unprivileged ports')
     return c
 def listeners(c):
     for k in ('master_port','master_metrics_port','gateway_port'):yield c[k]
-    if c['vision_card'] is not None:yield c['vision_port']
     for i in c['cards']:yield c['engine_port_base']+i
 def setup():
     os.umask(0o077)
@@ -158,27 +146,19 @@ def commands(c):
     for j,size in enumerate(c['store_gib']):
         result['store'+str(j)]=(bind(j%2)+[CLI,'-u','store.py',master,str(size)],env(PYTHONPATH=MOON))
     for i in c['cards']:
-        vision=c.get('vision_pool',False) or i==c['vision_card']
         options=read(ROOT/'engine.json')
         if c['history']=='full':
             options.update(read(ROOT/'history-full.json'))
             for name in ['directrest_slim','sealroutelinear_3_std','sealroutelinear_4_std','sealroutecycle_3_slim','sealroutecycle_4_std']:
                 if not (P/'bin'/(name+'.runnable')).is_file():raise FileNotFoundError(name)
-        options.update(INK_MC_GUARD_PATH=STATE,INK_CARD=i,INK_SCHED_CPU=8*i+2,INK_SDK_CPU=8*i+3,INK_ENABLE_VISION=int(vision),INK_VISION_ROOT=P,
+        options.update(INK_MC_GUARD_PATH=STATE,INK_CARD=i,INK_SCHED_CPU=8*i+2,INK_SDK_CPU=8*i+3,INK_ENABLE_VISION=1,INK_VISION_ROOT=P,
                         INKLING_MOONCAKE_MASTER=master,INKLING_MOONCAKE_SITE=MOON,INKLING_MOONCAKE_BYTES=0,INKLING_MOONCAKE_HOST=HOST,
-                        INKLING_MOONCAKE_PROTOCOL='tcp',INKLING_MOONCAKE_NAMESPACE=c['cache_namespace'],SNAPSHOTS=c['vision_snapshots'] if vision else 4,
-                        INKLING_LOCAL_PREFIX_SNAPSHOTS=c['vision_snapshots'] if vision else 4,INK_PREFIX_DEVICE_LIMIT=c['vision_device_snapshots'] if vision else 4,
+                        INKLING_MOONCAKE_PROTOCOL='tcp',INKLING_MOONCAKE_NAMESPACE=c['cache_namespace'],SNAPSHOTS=c['vision_snapshots'],
+                        INKLING_LOCAL_PREFIX_SNAPSHOTS=c['vision_snapshots'],INK_PREFIX_DEVICE_LIMIT=c['vision_device_snapshots'],
                         INK_MIXED_KV=c['mixed_kv'],INK_MIX_LONG_WIDTH=c['mixed_width'],INK_MIX_LONG_PERIOD=c['mixed_period'])
         result['npu'+str(i)]=(bind(i//4)+['bash','serving/serve_worker.sh',str(i),str(base+i)],env(**options))
-    extras=['--vision-pool'] if c.get('vision_pool') else []
-    if c['vision_card'] is not None:
-        http=c['vision_port'];owner=base+c['vision_card']
-        result['vision']=([CLI,'-u','serving/visionrc57.py'],env(INK_VISION_PORT=owner,INK_HTTP_PORT=http,INK_VISIBLE_TEXT='balanced',INK_SIGN_ROI=1,INK_DOCUMENT_ROWS=c['document_tokens'],
-            INK_VISION_ROWS=c['vision_tokens'],INK_IMAGE_DECODERS=c['vision_decode_threads'],INK_QUEUE_SECONDS=c['queue_timeout'],INK_VISION_TEST=0))
-        extras=['--vision',str(http),'--vision-owner',str(owner)]
-        if c['reserve_vision']:extras.append('--reserve-vision')
     result['gateway']=([CLI,'-u','serving/gateway.py','--credentials',KEYS,'--port',str(c['gateway_port']),'--backends',','.join(str(base+i)for i in c['cards']),
-        '--store-metrics',str(mg),'--pool-gib',str(sum(c['store_gib'])),'--wait',str(c['queue_timeout']),'--max-pending',str(c['queue_limit']),'--drain',str(c['shutdown_grace']),*extras],env(INK_DRAIN_DIR=RUN,INK_TEXT_INDEX=ROOT/'checkpoint',INK_MC_CHILDREN=len(c["store_gib"]),INK_PARALLEL_PROMPT_MIN=c['parallel_prompt_min']))
+        '--store-metrics',str(mg),'--pool-gib',str(sum(c['store_gib'])),'--wait',str(c['queue_timeout']),'--max-pending',str(c['queue_limit']),'--drain',str(c['shutdown_grace'])],env(INK_DRAIN_DIR=RUN,INK_TEXT_INDEX=ROOT/'checkpoint',INK_MC_CHILDREN=len(c["store_gib"])))
     return result
 def get(port,path,timeout=2):
     try:
@@ -285,7 +265,6 @@ class Pool:
     def stop_all(self):
         self.meta['phase']='draining';self.save()
         self.terminate(['gateway'],self.c['shutdown_grace']+6)
-        self.terminate(['vision'],10)
         self.terminate([k for k in self.spec if k.startswith('npu')],30)
         self.terminate([k for k in self.spec if k.startswith('store')],15)
         self.terminate(['master'],10)
@@ -312,7 +291,6 @@ class Pool:
             if x.startswith('store'):self.start(x)
         self.waitfor(lambda:self.pool_size()==(sum(c['store_gib'])<<30),'storage mount',90)
         self.start('gateway')
-        if c['vision_card'] is not None:self.start('vision')
         pending=set()
         def warmed():
             for i in list(pending):
@@ -328,8 +306,6 @@ class Pool:
         c=self.c
         if name.startswith('npu'):
             i=int(name[3:]);ports=[c['engine_port_base']+i]
-            if i==c['vision_card']:ports.append(c['vision_port'])
-        elif name=='vision':ports=[c['vision_port']]
         else:return []
         markers=[RUN/f'drain-{port}'for port in ports]
         for f in markers:f.touch(mode=0o600)
@@ -437,11 +413,9 @@ def main():
     ap.add_argument('--checkpoint',help='absolute path of the model and the Inkling input tables')
     ap.add_argument('command',choices=('attach','run','up','wait','status','doctor','verify','down','recycle','reload','smoke'))
     ap.add_argument('--cards',help='comma-separated RNGD IDs')
-    ap.add_argument('--vision',help='all, card ID or off')
-    ap.add_argument('--reserve-vision',action='store_true',default=None,help='keep one shared-card slot available to image requests')
     ap.add_argument('--mixed-kv',choices=['finish','spread'],help='when to copy complete pages during mixed prefill')
     ap.add_argument('--mixed-prefill',choices=['512x8','256x6'],help='long prompt width and step interval while decoding')
-    ap.add_argument('--vision-snapshots',type=int,choices=[2,4],help='local prefix slots for the shared vision card')
+    ap.add_argument('--vision-snapshots',type=int,choices=[2,4],help='local prefix slots for the each worker')
     ap.add_argument('--store',help='per-segment GiB, comma-separated')
     ap.add_argument('--history',choices=['sampled','full'],help='KV page selection for long histories, chosen at startup')
     ap.add_argument('--unit',help='single service to restart')
@@ -449,7 +423,7 @@ def main():
     ap.add_argument('--timeout',type=int,default=None)
     a=ap.parse_args()
     s=status()
-    c=config(a.cards,a.vision,a.store,a.history,a.vision_snapshots,a.reserve_vision,a.mixed_prefill,a.mixed_kv)
+    c=config(a.cards,a.store,a.history,a.vision_snapshots,a.mixed_prefill,a.mixed_kv)
     cmd=a.command
     if cmd=='attach':
         if not a.checkpoint:ap.error('attach requires --checkpoint')
@@ -502,13 +476,13 @@ def main():
         raise RuntimeError('no running supervisor')
     c=s['config']
     if cmd=='status':
-        report=dict(phase=s['phase'],mixed_kv=c['mixed_kv'],history=c['history'],reserve_vision=c['reserve_vision'],vision_snapshots=c['vision_snapshots'],vision_device_snapshots=c['vision_device_snapshots'],mixed_width=c['mixed_width'],mixed_period=c['mixed_period'],pid=s['pid'],gateway_port=c['gateway_port'],cards=c['cards'],vision_card=c['vision_card'],vision_pool=c.get('vision_pool',False),health=json.loads(get(c['gateway_port'],'/health') or b'{}'),ready=ready(c),
+        report=dict(phase=s['phase'],mixed_kv=c['mixed_kv'],history=c['history'],vision_snapshots=c['vision_snapshots'],vision_device_snapshots=c['vision_device_snapshots'],mixed_width=c['mixed_width'],mixed_period=c['mixed_period'],pid=s['pid'],gateway_port=c['gateway_port'],cards=c['cards'],health=json.loads(get(c['gateway_port'],'/health') or b'{}'),ready=ready(c),
                     units={k:dict(pid=v['pid'],alive=alive(v),restarts=v['restarts']) for k,v in s['children'].items()},failures=s.get('failures',{}))
         print(json.dumps(report,indent=2));return
     if cmd=='wait':return wait_ready(c,s,a.timeout or c['startup_timeout'])
     if cmd=='smoke':
         if not ready(c).get('ready'):raise RuntimeError('wait for the full pool before smoke testing')
-        subprocess.run([CLI,'smoke.py',str(c['gateway_port']),str(KEYS),str(int(c.get('vision_pool',False) or c['vision_card']is not None))],check=True,env=env());return
+        subprocess.run([CLI,'smoke.py',str(c['gateway_port']),str(KEYS),'1'],check=True,env=env());return
     if cmd=='down':
         os.kill(s['pid'],signal.SIGTERM)
         if not a.no_wait:

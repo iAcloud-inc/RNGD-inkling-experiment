@@ -1,4 +1,4 @@
-# Inkling 2 Mini Unbound on Furiosa RNGD
+# Swift Inkling 2 Mini on Furiosa RNGD
 
 ```mermaid
 flowchart LR
@@ -10,23 +10,27 @@ flowchart LR
     runtime <--> cache["Mooncake<br/>공유 KV 캐시"]
 ```
 
-## 처리량
+## RNGD 한 장의 vLLM 디코드 처리량
 
-| Context | B1 | B2 합산 | B2 요청당 | B4 합산 | B4 요청당 |
+- `swift-261216-a1`, RNGD 1장, vLLM 워커 1개, 요청당 출력 192토큰
+- 첫 토큰부터 마지막 토큰까지 초당 생성 토큰 수(TPS), B1은 5회, B2·B4는 3회 측정한 중앙값
+- 합산 TPS는 첫 요청의 첫 토큰부터 마지막 요청의 마지막 토큰까지 측정
+
+| 입력 토큰 | B1 | B2 합산 | B2 요청당 | B4 합산 | B4 요청당 |
 |--------:|------:|-------:|-------:|-------:|------:|
-| 1,024 | 86.99 | 111.04 | 55.52 | 178.28 | 44.57 |
-| 4,096 | 87.06 | 108.51 | 54.26 | 169.72 | 42.43 |
-| 8,192 | 84.63 | 104.71 | 52.36 | 161.80 | 40.45 |
-| 16,384 | 85.16 | 105.36 | 52.68 | 163.68 | 40.92 |
-| 32,768 | 85.13 | 100.73 | 50.36 | 152.14 | 38.04 |
-| 49,152 | 82.06 | 98.33 | 49.17 | 147.20 | 36.80 |
-| 65,536 | 80.75 | 96.59 | 48.29 | 142.36 | 35.59 |
-| 81,920 | 83.21 | 102.50 | 51.25 | 154.90 | 38.72 |
-| 98,304 | 85.01 | 102.80 | 51.40 | 154.52 | 38.63 |
-| 114,688 | 85.20 | 103.02 | 51.51 | 153.19 | 38.30 |
-| 131,072 | 83.63 | 101.31 | 50.66 | 153.67 | 38.42 |
+| 16,384 | 84.16 | 104.79 | 52.45 | 157.69 | 39.46 |
+| 130,816 | 84.32 | 101.34 | 50.94 | 153.18 | 38.42 |
 
-  
+## CPU 기준 다음 토큰 일치율
+
+- CPU와 RNGD에 같은 토큰 이력을 입력하고 최상위 예측 토큰을 비교
+- 프리필에서 생성한 첫 토큰 제외
+
+| 배치 | 입력 수 | 일치 토큰 | 비교 토큰 | 일치율 |
+|---|---:|---:|---:|---:|
+| B1 | 117 | 9,037 | 9,261 | 97.58% |
+| B2 | 114 | 8,846 | 9,072 | 97.51% |
+| B4 | 112 | 8,721 | 8,946 | 97.48% |
 
 ## 환경 정보
 
@@ -60,16 +64,16 @@ RNGD-inkling-experiment/
 
 ## Hugging Face 체크포인트 준비
 
-- 운영 모델 [nokeepai/Inkling-2-Mini-Unbound](https://huggingface.co/nokeepai/Inkling-2-Mini-Unbound)
+- 운영 모델 [ukisai/Swift-Inkling-2-Mini](https://huggingface.co/ukisai/Swift-Inkling-2-Mini)
 - Hugging Face CLI로 가중치와 설정 파일 다운로드
 - 설치 시 Furiosa SDK로 `inkling-input-tables.safetensors`를 CPU에서 생성
 
 ```bash
-hf download nokeepai/Inkling-2-Mini-Unbound \
+hf download ukisai/Swift-Inkling-2-Mini \
   model-00001-of-00001.safetensors model.safetensors.index.json \
   config.json generation_config.json hf_quant_config.json processor_config.json \
   tokenizer.json tokenizer_config.json special_tokens_map.json chat_template.jinja \
-  --revision 6966abffd2f447d3cf32d746a465a0fbdcb0de1e \
+  --revision b4c962b25540c023f77ff688919ffd2e454fb62a \
   --local-dir "$HOME/inkling-assets/checkpoint"
 ```
 
@@ -100,6 +104,10 @@ python3.12 stack.py smoke
 ```
 
 ## OpenAI 호환 API 호출
+
+- 텍스트와 이미지, 스트리밍, 도구 호출 지원
+- 대화 이력 포함 요청당 PNG·JPEG 정지 이미지 최대 4장
+- 이미지마다 Base64 데이터 URL 사용
 
 - 서버의 설치 디렉터리에서 `curl`과 `jq`로 실행
 - 첫 기동 시 발급한 `local` 키로 인증

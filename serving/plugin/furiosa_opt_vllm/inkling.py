@@ -46,7 +46,11 @@ def register() -> None:
     from vllm.model_executor.models import ModelRegistry
 
     register_config()
-    ModelRegistry.register_model(ARCH, "furiosa_opt_vllm.inkling:InklingTextDecoder")
+    import os
+    model = ("furiosa_opt_vllm.inkling_vision:InklingVisionDecoder" if os.getenv("INK_ENABLE_VISION")=="1"
+             else "furiosa_opt_vllm.inkling:InklingTextDecoder")
+    if ARCH not in ModelRegistry.get_supported_archs():
+        ModelRegistry.register_model(ARCH, model)
 
 
 class InklingTextDecoder(torch.nn.Module):

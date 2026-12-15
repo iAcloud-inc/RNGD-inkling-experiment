@@ -43,6 +43,7 @@ class Request:
     last_device_token: torch.Tensor | None = None
     scheduler_blocks: list[int] | None = None
     prefix_namespace: str | None = None
+    defer_greedy: bool = False
 
     def release(self):
         self.pending59=[]
@@ -257,7 +258,7 @@ class DeviceRunner:
                 request = self.requests[req_id]
                 request.release()
                 request.scheduler_blocks = None
-        for req_id, payload, options in new:
+        for req_id, payload, options, *media in new:
             temperature, top_k, top_p, seed, *report = options
             top = report[0] if report else None
             requested = tuple(report[1]) if len(report) > 1 else ()
@@ -266,13 +267,13 @@ class DeviceRunner:
             else:
                 self.reporting_requests.add(req_id)
             tokens = self.prompt_decoder.decode(payload)
-            if os.environ.get('INK_ENABLE_VISION')=='1' and 200005 in tokens and 200054 in tokens:
+            if media:
                 from vision56 import ImageBank
                 if not hasattr(self,'imagebank50'):
                     t50=perf_counter_ns()
                     self.imagebank50=ImageBank(self.engine)
                     print('V50_INIT_MS',(perf_counter_ns()-t50)/1e6,flush=True)
-                tokens=self.imagebank50.bind(tokens,(prefix_namespaces or {}).get(req_id),{r.prefix_namespace for r in self.requests.values()})
+                tokens=self.imagebank50.bind(tokens,(prefix_namespaces or {}).get(req_id),{r.prefix_namespace for r in self.requests.values()},media[0])
             previous = self.requests.get(req_id)
             if previous is not None:
                 previous.release()
@@ -534,6 +535,12 @@ class DeviceRunner:
 
     @staticmethod
     def record_greedy(request, result):
+        if request.defer_greedy:
+            # The vLLM async frame owns the next host read. Keep the device
+            # result available as input to the next scheduled decode.
+            request.last_device_token=result
+            request.tokens.append(None)
+            return []
         token = int(result.cpu().item())
         request.tokens.append(token)
         request.last_device_token = result

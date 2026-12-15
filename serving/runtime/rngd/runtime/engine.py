@@ -109,9 +109,14 @@ class Engine:
                 return device_tensor(host(name))
             def query(name):
                 return device_tensor(host(name).reshape(-1,2304).float() * (2304**-0.5))
-            self.input_residual, self.input_inverse = (
-                device_tensor(torch.nn.functional.pad(tensor, (0,0,0,64 if i==0 else 1))) for i,tensor in enumerate(load_input_tables(self.folder, file))
-            )
+            from photowide57 import FIRST_IMAGE_PAGE, BANK_PAGES, PAGE_ROWS
+            residual, inverse = load_input_tables(self.folder, file)
+            pages = FIRST_IMAGE_PAGE + BANK_PAGES
+            self.input_residual = device_tensor(torch.nn.functional.pad(
+                residual, (0, 0, 0, pages * PAGE_ROWS - residual.shape[0])))
+            self.input_inverse = device_tensor(torch.nn.functional.pad(
+                inverse, (0, 0, 0, pages - inverse.shape[0])))
+            del residual, inverse
             self.final_query = query('attn_res.output_query')
             self.final_norm = get('norm.weight')
             ordinary = host('middle_cycle_cross_pass_queries').reshape(12,2,2304)
