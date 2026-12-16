@@ -1,3 +1,4 @@
+import os
 from collections import deque
 from concurrent.futures import Future
 import json
@@ -48,14 +49,17 @@ class StreamWorker(InklingWorker):
         s=scheduler_output
         cached=s.scheduled_cached_reqs
         simple=(not s.scheduled_new_reqs and not s.finished_req_ids and not s.preempted_req_ids
-            and len(cached.req_ids)==len(s.num_scheduled_tokens)==s.total_num_scheduled_tokens==1
+            and len(cached.req_ids)==len(s.num_scheduled_tokens)==s.total_num_scheduled_tokens
+            and (len(cached.req_ids)==1 or (os.getenv("INK_ASYNC_GROUP")=="1"
+                 and str(len(cached.req_ids)) in os.getenv("INK_ASYNC_WIDTHS","2").split(",")))
             and not cached.resumed_req_ids and all(v is None for v in cached.new_block_ids)
-            and cached.req_ids[0] in s.num_scheduled_tokens)
+            and all(s.num_scheduled_tokens.get(x)==1 for x in cached.req_ids))
         if simple:
             if len(self._inflight)>=2:self._receive()
-            req_id=cached.req_ids[0]
-            msg=dict(op="schedule",new=[],finished=[],preempted=[],requests=[(req_id,cached.num_computed_tokens[0],1)],page_updates=[])
-            frame=StreamFrame(self,[req_id])
+            cursor=dict(zip(cached.req_ids,cached.num_computed_tokens,strict=True))
+            ids=list(s.num_scheduled_tokens)
+            msg=dict(op="schedule",new=[],finished=[],preempted=[],requests=[(x,cursor[x],1) for x in ids],page_updates=[])
+            frame=StreamFrame(self,ids)
             self.channel.write(json.dumps(msg,separators=(",",":")).encode()+b"\n")
             self.channel.flush()
             self._inflight.append(frame)

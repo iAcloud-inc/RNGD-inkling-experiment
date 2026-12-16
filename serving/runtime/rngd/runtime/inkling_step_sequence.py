@@ -754,16 +754,26 @@ def _build_paged(engine, state, operands, width, emit, share_prefix, batch_proje
         append_axes = dict(B=width, X=HIDDEN, T=1, A=2, H=KV_HEADS, D=HEAD_DIM,
                            P=TAPS, L=kh.shape[0], S=flat_keys.shape[0], KVType=kv_type)
         append = append_resident_kv_rows if explicit_append and full else append_resident_kv
-        appended = emit_projection(append, (k, v, rows.reshape(width, 1), *weights.key_value,
-                                            kh, vh, flat_keys, flat_values, lane_ids, slot_ids),
-                                   append_axes, full=full, shared=k is v)
+        fused_query = None
+        if (full and width == 2 and not prefill and not explicit_append and not split_query_gate
+                and weights.sharded_query is None and os.getenv("INK_FULL_FUSE") == "1"):
+            from fullfuse import append_narrow_query
+            packed_q, q_gain, r_gain, _, _ = weights.query
+            appended, *fused_query = emit_projection(
+                append_narrow_query, (k, v, rows.reshape(width, 1), *weights.key_value, kh, vh, flat_keys, flat_values,
+                                      lane_ids, slot_ids, q, rows, packed_q, q_gain, r_gain),
+                dict(append_axes, Q=packed_q.shape[0], G=GROUPS, R=REL_DIM), full=full, shared=k is v)
+        else:
+            appended = emit_projection(append, (k, v, rows.reshape(width, 1), *weights.key_value,
+                                                kh, vh, flat_keys, flat_values, lane_ids, slot_ids),
+                                       append_axes, full=full, shared=k is v)
         _, _, _, bank, out_proj = weights.query
         if not full and width==2:
             from resident_projections import slide_finish
             return emit_projection(slide_finish,(q,rows,*weights.query,lane_ids,keys,values),
                    dict(heads,B=width,X=HIDDEN,P=weights.query[0].shape[0],R=REL_DIM,E=REL_EXTENT+1,L=kh.shape[0],S=keys.shape[1]),
                    capacity_mask=keys.shape[1]-1)[0]
-        qs, rs, sinks, gates = query_projection(weights, q, rows, heads, full)
+        qs, rs, sinks, gates = fused_query if fused_query is not None else query_projection(weights, q, rows, heads, full)
         if not full:
             attended, = emit_projection(attend_resident_sliding, (qs, rs, sinks, rows, bank, lane_ids, keys, values),
                                         dict(heads, B=width, E=REL_EXTENT + 1, R=REL_DIM, L=kh.shape[0], S=keys.shape[1]),
@@ -781,6 +791,14 @@ def _build_paged(engine, state, operands, width, emit, share_prefix, batch_proje
             else:
                 _, _, gqa, _ = operator._compile_pool(weights, operator._slabs[slot])
                 attended_rows = [attend_pages(gqa,(qs[i],rs[i],sinks[i],bank,scalar_positions[i],table,origin,keys,values)) for i, table in enumerate(tables)]
+            if (not grouped_tail and not partial_tail and width == 2 and not prefill and not split_query_gate
+                    and len(attended_rows) == 2 and os.getenv("INK_JOIN_FUSE") == "1"):
+                from fullfuse import join_narrow_output
+                shape = (1, KV_HEADS, GROUPS, HEAD_DIM)
+                projected, = emit_projection(join_narrow_output,
+                                             (attended_rows[0].reshape(shape), attended_rows[1].reshape(shape), gates, out_proj),
+                                             dict(heads, B=width, O=1, X=HIDDEN))
+                return projected
             if grouped_tail or partial_tail:
                 attended = attended_rows
             else:

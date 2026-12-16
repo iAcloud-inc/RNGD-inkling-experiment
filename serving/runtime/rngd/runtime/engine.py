@@ -404,7 +404,7 @@ class Engine:
             state.decode_batch = None
             state.decode_lane = -1
 
-    def step_paged_greedy_batch(self, token_ids, states, *, select_tokens=True):
+    def step_paged_greedy_batch(self, token_ids, states, *, select_tokens=True, defer=False):
         if len(states) not in self.expert_batch_widths or len(token_ids) != len(states):
             raise ValueError("paged greedy batch width requires an installed exact quantizer set")
         if any(not state.usable or state.position >= self.capacity for state in states):
@@ -443,7 +443,7 @@ class Engine:
                 for state in states:
                     state.usable = True
                 raise
-            tokens = picked.cpu().tolist() if picked is not None else None
+            tokens = [None]*width if defer else picked.cpu().tolist() if picked is not None else None
             batch.completed = completed
             batch.last_ids = tokens
             batch.last_device_ids = picked

@@ -503,12 +503,13 @@ class DeviceRunner:
         return self.take59(q)
 
     def decode_group(self, group, outputs):
+        defer = all(getattr(request, "defer_greedy", False) for _, request in group)
         tokens = self.engine.step_paged_greedy_batch([request.tokens[-1] for _, request in group],
-                                                    tuple(request.state for _, request in group))
+                                                    tuple(request.state for _, request in group), defer=defer)
         for (index, request), picked in zip(group, tokens, strict=True):
             request.tokens.append(picked)
             request.last_device_token = None
-            outputs[index] = [picked]
+            outputs[index] = [] if defer else [picked]
 
     def decode_scheduled_group(self, group, outputs):
         requests = [request for _, request in group]
