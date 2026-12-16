@@ -49,7 +49,7 @@ class ServingScheduler(InklingScheduler):
         if params is not None and params.repetition_detection is None:
             from vllm.sampling_params import RepetitionDetectionParams
             params.repetition_detection=RepetitionDetectionParams(
-                min_pattern_size=8, max_pattern_size=128, min_count=5)
+                min_pattern_size=8, max_pattern_size=512, min_count=3)
         idle=not self.requests
         if idle:
             from pathlib import Path
@@ -257,10 +257,43 @@ class ServingScheduler(InklingScheduler):
 
     def _update_request_with_output(self,request,*args,**kwargs):
         result=super()._update_request_with_output(request,*args,**kwargs)
-        if result[1] and request.stop_reason=="repetition_detected":
-            tokens=request.output_token_ids
-            for width in range(8,min(128,len(tokens)//5)+1):
-                if all(tokens[-k]==tokens[-k-width] for k in range(1,4*width+1)):
-                    print("INK_REPETITION output=%d width=%d repeats=5" % (len(tokens),width),flush=True)
-                    break
+        params=request.sampling_params
+        if not result[0] or params is None:
+            return result
+        exact=result[1] and request.stop_reason=="repetition_detected"
+        if result[1] and not exact:
+            return result
+        tokens=request.output_token_ids
+        n=len(tokens)
+        if n<params.min_tokens or (not exact and n<96):
+            return result
+        width=_repeat_width(tokens,exact)
+        if width:
+            if not exact:
+                from vllm.v1.request import RequestStatus
+                request.status=RequestStatus.FINISHED_REPETITION
+                request.stop_reason="repetition_detected"
+            print("INK_REPETITION id=%s output=%d width=%d repeats=3 mode=%s" %
+                  (request.request_id,n,width,"exact" if exact else "similar"),flush=True)
+            return result[0],True
         return result
+
+
+def _repeat_width(tokens,exact):
+    tail=list(tokens[-1536:])
+    for w in range(8 if exact else 32,len(tail)//3+1):
+        if not exact and tail[-1]!=tail[-1-w] and tail[-8]!=tail[-8-w]:
+            continue
+        a,b,c=tail[-3*w:-2*w],tail[-2*w:-w],tail[-w:]
+        if exact:
+            if a==b==c:
+                return w
+            continue
+        limit=min(4,w//32)
+        if a[:8]!=b[:8] and a[-8:]!=b[-8:]:
+            continue
+        if len(set(c))<12:
+            continue
+        if all(sum(i!=j for i,j in zip(x,y))<=limit for x,y in ((a,b),(b,c),(a,c))):
+            return w
+    return 0
