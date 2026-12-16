@@ -28,6 +28,7 @@ def normalize(z):
             reason=m.pop('reasoning_content',None) or m.pop('reasoning_text',None)
             if reason and not m.get('reasoning'):m['reasoning']=reason
             if m.get('reasoning') is not None:check(isinstance(m['reasoning'],str),'expected reasoning text')
+            if m is not messages[-1]:m.pop('reasoning',None)
             if not m.get('tool_calls'):m.pop('tool_calls',None)
             calls=m.get('tool_calls',[])
             check(isinstance(calls,list),'tool_calls must be an array')
