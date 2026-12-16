@@ -1,4 +1,4 @@
-# Swift Inkling 2 Mini on Furiosa RNGD
+# Inkling 2 Mini Unbound 3.1 on Furiosa RNGD
 
 ```mermaid
 flowchart LR
@@ -12,25 +12,35 @@ flowchart LR
 
 ## RNGD 한 장의 vLLM 디코드 처리량
 
-- `swift-261216-a1`, RNGD 1장, vLLM 워커 1개, 요청당 출력 192토큰
-- 첫 토큰부터 마지막 토큰까지 초당 생성 토큰 수(TPS), B1은 5회, B2·B4는 3회 측정한 중앙값
+- `unbound-3.1-261217` 설정, RNGD 1장, vLLM 워커 1개
+- 첫 토큰부터 마지막 토큰까지 초당 생성 토큰 수(TPS)
 - 합산 TPS는 첫 요청의 첫 토큰부터 마지막 요청의 마지막 토큰까지 측정
 
 | 입력 토큰 | B1 | B2 합산 | B2 요청당 | B4 합산 | B4 요청당 |
 |--------:|------:|-------:|-------:|-------:|------:|
-| 16,384 | 84.16 | 104.79 | 52.45 | 157.69 | 39.46 |
-| 130,816 | 84.32 | 101.34 | 50.94 | 153.18 | 38.42 |
+| 16,384 | 98.17 | 113.98 | 57.02 | 157.69 | 39.46 |
+| 130,816 | 97.85 | 미측정 | 미측정 | 153.18 | 38.42 |
+
+| 배치 | 출력 토큰 | 집계 | 측정 빌드 |
+|---|---:|---|---|
+| B1 | 256 | 3회 실행 × 3시행, 실행별 중앙값의 중앙값 | `unbound-3.1-261217`과 같은 폭 1 경로 |
+| B2 | 192 | 3회 실행 × 3시행, 첫 시행 제외 중앙값 | `unbound-3.1-261217`과 같은 폭 2 경로 |
+| B4 | 192 | 3회 측정 중앙값 | `swift-261216-a1`, 이후 변경 없는 폭 4 경로 |
+
+- 16K 입력, 같은 카드에서 배포 플래그를 끈 설정과 교차 측정하면 B1 +14.8%, B2 요청당 +12.4%
+- 배포 직후 운영 워커에서 잰 1K 입력, 256토큰 출력 기준 B1 102.4, B2 요청당 61.2, B4 요청당 43.5 TPS
 
 ## CPU 기준 다음 토큰 일치율
 
 - CPU와 RNGD에 같은 토큰 이력을 입력하고 최상위 예측 토큰을 비교
 - 프리필에서 생성한 첫 토큰 제외
+- Unbound 3.1 가중치 기준 CPU 출력 168건, 폭 1 expert 게인은 Unbound 3.1로 다시 적합한 값
 
 | 배치 | 입력 수 | 일치 토큰 | 비교 토큰 | 일치율 |
 |---|---:|---:|---:|---:|
-| B1 | 117 | 9,037 | 9,261 | 97.58% |
-| B2 | 114 | 8,846 | 9,072 | 97.51% |
-| B4 | 112 | 8,721 | 8,946 | 97.48% |
+| B1 | 168 | 12,167 | 12,493 | 97.39% |
+| B2 | 168 | 12,162 | 12,493 | 97.35% |
+| B4 | 168 | 12,179 | 12,493 | 97.49% |
 
 ## 환경 정보
 
@@ -64,16 +74,16 @@ RNGD-inkling-experiment/
 
 ## Hugging Face 체크포인트 준비
 
-- 운영 모델 [ukisai/Swift-Inkling-2-Mini](https://huggingface.co/ukisai/Swift-Inkling-2-Mini)
+- 운영 모델 [nokeepai/Inkling-2-Mini-Unbound](https://huggingface.co/nokeepai/Inkling-2-Mini-Unbound) v3.1
 - Hugging Face CLI로 가중치와 설정 파일 다운로드
 - 설치 시 Furiosa SDK로 `inkling-input-tables.safetensors`를 CPU에서 생성
 
 ```bash
-hf download ukisai/Swift-Inkling-2-Mini \
+hf download nokeepai/Inkling-2-Mini-Unbound \
   model-00001-of-00001.safetensors model.safetensors.index.json \
   config.json generation_config.json hf_quant_config.json processor_config.json \
   tokenizer.json tokenizer_config.json special_tokens_map.json chat_template.jinja \
-  --revision b4c962b25540c023f77ff688919ffd2e454fb62a \
+  --revision 6966abffd2f447d3cf32d746a465a0fbdcb0de1e \
   --local-dir "$HOME/inkling-assets/checkpoint"
 ```
 

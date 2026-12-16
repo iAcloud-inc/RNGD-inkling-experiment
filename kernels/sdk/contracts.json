@@ -10081,5 +10081,365 @@
       "printable_graph": "6c2cd09a68564acb5a41c715208f42809e67c09a667402c871df50e6d7d4ae92"
     },
     "sha256": "276fef6e9383a22a542565171dd830a3bc9af857b3d0fdddff78903f8fcbf148"
+  },
+  {
+    "axes": {
+      "A": 2,
+      "B": 2,
+      "D": 128,
+      "G": 3,
+      "H": 8,
+      "KVType": {
+        "tcl": "f8_e4"
+      },
+      "L": 4,
+      "P": 4,
+      "Q": 6560,
+      "R": 16,
+      "S": 557312,
+      "T": 1,
+      "X": 2304
+    },
+    "config": null,
+    "constexpr": {
+      "full": true,
+      "shared": false
+    },
+    "key": "3f41b746bcf9cc263bca414a816a913afe4cbe2dd051887304794d60c4fef3bd",
+    "module": "fullfuse",
+    "name": "append_narrow_query",
+    "operands": [
+      {
+        "dtype": "bfloat16",
+        "shape": [
+          2,
+          2304
+        ],
+        "stride": [
+          2304,
+          1
+        ]
+      },
+      {
+        "dtype": "bfloat16",
+        "shape": [
+          2,
+          2304
+        ],
+        "stride": [
+          2304,
+          1
+        ]
+      },
+      {
+        "dtype": "int32",
+        "shape": [
+          2,
+          1
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      {
+        "dtype": "bfloat16",
+        "shape": [
+          2,
+          8,
+          128,
+          2304
+        ],
+        "stride": [
+          2359296,
+          294912,
+          2304,
+          1
+        ]
+      },
+      {
+        "dtype": "bfloat16",
+        "shape": [
+          4,
+          8,
+          128
+        ],
+        "stride": [
+          1024,
+          128,
+          1
+        ]
+      },
+      {
+        "dtype": "bfloat16",
+        "shape": [
+          4,
+          8,
+          128
+        ],
+        "stride": [
+          1024,
+          128,
+          1
+        ]
+      },
+      {
+        "dtype": "bfloat16",
+        "shape": [
+          4,
+          8,
+          2304
+        ],
+        "stride": [
+          18432,
+          2304,
+          1
+        ]
+      },
+      {
+        "dtype": "bfloat16",
+        "shape": [
+          4,
+          8,
+          2304
+        ],
+        "stride": [
+          18432,
+          2304,
+          1
+        ]
+      },
+      {
+        "dtype": "bfloat16",
+        "shape": [
+          4,
+          4,
+          8,
+          128
+        ],
+        "stride": [
+          4096,
+          1024,
+          128,
+          1
+        ]
+      },
+      {
+        "dtype": "bfloat16",
+        "shape": [
+          4,
+          4,
+          8,
+          128
+        ],
+        "stride": [
+          4096,
+          1024,
+          128,
+          1
+        ]
+      },
+      {
+        "dtype": "float8_e4m3fn",
+        "shape": [
+          557312,
+          8,
+          128
+        ],
+        "stride": [
+          1024,
+          128,
+          1
+        ]
+      },
+      {
+        "dtype": "float8_e4m3fn",
+        "shape": [
+          557312,
+          8,
+          128
+        ],
+        "stride": [
+          1024,
+          128,
+          1
+        ]
+      },
+      {
+        "dtype": "int32",
+        "shape": [
+          2
+        ],
+        "stride": [
+          1
+        ]
+      },
+      {
+        "dtype": "int32",
+        "shape": [
+          2
+        ],
+        "stride": [
+          1
+        ]
+      },
+      {
+        "dtype": "bfloat16",
+        "shape": [
+          2,
+          2304
+        ],
+        "stride": [
+          2304,
+          1
+        ]
+      },
+      {
+        "dtype": "int32",
+        "shape": [
+          2
+        ],
+        "stride": [
+          1
+        ]
+      },
+      {
+        "dtype": "bfloat16",
+        "shape": [
+          6560,
+          2304
+        ],
+        "stride": [
+          2304,
+          1
+        ]
+      },
+      {
+        "dtype": "bfloat16",
+        "shape": [
+          8,
+          3,
+          128
+        ],
+        "stride": [
+          384,
+          128,
+          1
+        ]
+      },
+      {
+        "dtype": "bfloat16",
+        "shape": [
+          8,
+          3,
+          16
+        ],
+        "stride": [
+          48,
+          16,
+          1
+        ]
+      }
+    ],
+    "qualname": "append_narrow_query",
+    "release_graph": {
+      "compiler_policy": "37a8eec1ce19687d132fe29051dca629d164e2c4958ba141d5f4133a33f0688f",
+      "dsl": "c99f66f22bf3c83b194e8289fbefd349b0478b88cd444e0296bf8af6f9ba4b1c",
+      "mutation": [
+        8,
+        9,
+        10,
+        11
+      ],
+      "output_spec": "TreeSpec(tuple, None, [*,\n  *,\n  *,\n  *,\n  *])",
+      "printable_graph": "522a04afe34c4e2a7a37cf8588b2aaf6128053607b0abf285e6e7926d02bf12b"
+    },
+    "sha256": "6df6dc457ff2ada55de7aba1531c009ba0f074d593276bcafab78c3e912ec164"
+  },
+  {
+    "axes": {
+      "B": 2,
+      "D": 128,
+      "G": 3,
+      "H": 8,
+      "O": 1,
+      "X": 2304
+    },
+    "config": null,
+    "constexpr": {},
+    "key": "f30c0de65df8fd9b555242ea52c8db0256d345680302bb4ea2107e9fae20028f",
+    "module": "fullfuse",
+    "name": "join_narrow_output",
+    "operands": [
+      {
+        "dtype": "bfloat16",
+        "shape": [
+          1,
+          8,
+          3,
+          128
+        ],
+        "stride": [
+          3072,
+          384,
+          128,
+          1
+        ]
+      },
+      {
+        "dtype": "bfloat16",
+        "shape": [
+          1,
+          8,
+          3,
+          128
+        ],
+        "stride": [
+          3072,
+          384,
+          128,
+          1
+        ]
+      },
+      {
+        "dtype": "bfloat16",
+        "shape": [
+          2,
+          8,
+          3,
+          128
+        ],
+        "stride": [
+          3072,
+          384,
+          128,
+          1
+        ]
+      },
+      {
+        "dtype": "bfloat16",
+        "shape": [
+          2304,
+          8,
+          3,
+          128
+        ],
+        "stride": [
+          3072,
+          384,
+          128,
+          1
+        ]
+      }
+    ],
+    "qualname": "join_narrow_output",
+    "release_graph": {
+      "compiler_policy": "37a8eec1ce19687d132fe29051dca629d164e2c4958ba141d5f4133a33f0688f",
+      "dsl": "c3a88c50295540fa6f4ad859d4ccdc90bc4efab625661150bd83921de348a9c5",
+      "mutation": [],
+      "output_spec": "TreeSpec(tuple, None, [*])",
+      "printable_graph": "e914a0dee678e151c4e8cbe0d256bdca9975380d2833e2f165426704ef4ade98"
+    },
+    "sha256": "c1d8534abbe50256943bc8e0eda15dccfdd273b843a24ae3151355f0f72f5a92"
   }
 ]
