@@ -16,7 +16,7 @@
   "scale/profile.sh": "4fa06f2800b6d791c3ae0f1cd8732760fdd9e7979e2b4458b627495b369f4cdd",
   "serving/channels.json": "3c3a44e91c74919d88d26cb84c95825a53451f2b7d917dd079b4fe6504b2bde6",
   "serving/check_gateway.py": "bff0fbdfe91b6b21dbd1e2e4d80550f7c9c5d64db9316b0e7596d70af57835a4",
-  "serving/gateway.py": "d6d4ca8f14117412f0df5c94ba3521f0ec9fa83a65253e3e0bb79554f47890a9",
+  "serving/gateway.py": "7910a53377aa931ac31172568fa86c672bce3d012363ae7cfc3f7732914325b8",
   "serving/launch_vllm.sh": "3a97a30b0e6e519f9d1680099b9fa91b9a3222ea8ce09e7cb28361d716cf41c4",
   "serving/loopback.c": "f3b590412f5fdc446e8924df642c284e1d3a1256ca650023015c1b7f7bfb6c6f",
   "serving/mixed24.py": "ef9015a3ff01c3adad752ea1053916de7f9e2dbca894ef228a3af5a9a1c0807f",

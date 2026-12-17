@@ -337,6 +337,9 @@ class Router:
                 async with self.index_slots:
                     wire,plan,payload=await asyncio.to_thread(parse,raw,req['tenant'],chat,self.index,True)
             else:wire,plan,payload=parse(raw,req['tenant'],chat,None,True)
+        except ContextLengthExceeded as exc:
+            return web.json_response({'error':{'message':str(exc),'type':'invalid_request_error','param':'messages',
+                                               'code':'context_length_exceeded'}},status=400)
         except InvalidOption as exc:return err(400,str(exc))
         except (ValueError,KeyError,TypeError,AttributeError,RecursionError,OverflowError):return err(400,'invalid model or prompt')
         setting=None
@@ -493,6 +496,11 @@ def unique(pairs):
     if len(d)!=len(pairs):raise ValueError('duplicate key')
     return d
 class InvalidOption(ValueError):pass
+class ContextLengthExceeded(InvalidOption):
+    """OpenAI/vLLM wording, so clients detect the overflow and compact their history."""
+    def __init__(self,tokens):
+        super().__init__(f"This model's maximum context length is 131072 tokens. However, your messages resulted in "
+                         f"{tokens} tokens. Please reduce the length of the messages.")
 
 def options(z,chat):
     for field,default in (('presence_penalty',0),('frequency_penalty',0),('repetition_penalty',1)):
@@ -583,8 +591,10 @@ def parse(raw,tenant,chat,index=None,capture=False):
         try:
             rows=index.ids(payload,True)
             if not rows or 200054 in rows[0]:raise ValueError('invalid text prompt')
+            if len(rows[0])>=131072:raise ContextLengthExceeded(len(rows[0]))
             native.set_budget(payload,len(rows[0]))
             plan=index.augment(payload,True,plan,ids=rows)
+        except ContextLengthExceeded:raise
         except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
             raise InvalidOption('invalid chat input or context budget including tools')
     elif index is not None:plan=index.augment(payload,chat,plan)
