@@ -163,6 +163,26 @@ def response_timeout(payload):
 
     tokens=0 if payload.get('stream') else (payload.get('max_tokens') or 131071)
     return ClientTimeout(total=None,sock_connect=4,sock_read=600+(tokens+11)//12)
+# vLLM ends a request stopped by repetition detection with finish_reason "repetition",
+# which OpenAI clients do not know (pi raises an error, opencode retries the same turn).
+# Report it as the standard "length" truncation; stop_reason keeps "repetition_detected".
+_FINISH_REWRITE=((b'"finish_reason":"repetition"',b'"finish_reason":"length"'),
+                 (b'"finish_reason": "repetition"',b'"finish_reason": "length"'))
+class FinishRewrite:
+    def __init__(self):
+        self.held=b'';self.count=0
+    def feed(self,chunk):
+        data=self.held+chunk
+        for old,new in _FINISH_REWRITE:
+            if old in data:self.count+=data.count(old);data=data.replace(old,new)
+        keep=0
+        for k in range(min(len(data),len(_FINISH_REWRITE[1][0])-1),0,-1):
+            if any(old.startswith(data[-k:]) for old,_ in _FINISH_REWRITE):keep=k;break
+        self.held=data[len(data)-keep:] if keep else b''
+        return data[:len(data)-keep] if keep else data
+    def flush(self):
+        data,self.held=self.held,b''
+        return data
 def event_tail(tail,part):
 
 
@@ -380,6 +400,7 @@ class Router:
                 received=False
                 events=upstream.status==200 and upstream.content_type=='text/event-stream'
                 tail=b'\n'
+                rewrite=FinishRewrite() if upstream.status==200 else None
                 async for chunk in upstream.content.iter_any():
                     if not received:
                         received=True
@@ -388,7 +409,8 @@ class Router:
                         self.count['first_byte_micros']+=int((time.monotonic()-start)*1e6)
                     if events:
                         tail=event_tail(tail,chunk)
-                    await response.write(chunk)
+                    out=rewrite.feed(chunk) if rewrite else chunk
+                    if out:await response.write(out)
                     if events and tail.endswith(_DONE_ENDINGS):
                         confirmed=True
                 if upstream.status==200 and not events:
@@ -396,6 +418,10 @@ class Router:
                 if not confirmed:
                     self.count['upstream_errors']+=1
                     if upstream.status in (502,503,504):p.ok=False
+                if rewrite:
+                    rest=rewrite.flush()
+                    if rest:await response.write(rest)
+                    if rewrite.count:self.count['finish_repetition_as_length']+=rewrite.count
                 await response.write_eof()
                 self.latency['response'].observe(time.monotonic()-queued)
                 return response

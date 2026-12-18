@@ -378,3 +378,75 @@ class SamplingRequest:
                 if self.report and not self.raw_report:
                     self.details[lane].append(list(zip(ids_row, probs_row, strict=True)))
         return tokens
+
+
+class GroupSampler:
+    """One sampled token per request in a physical decode batch.
+
+    Each row keeps its request's seed, counter, temperature, top-k and top-p, so a row draws from the
+    same seeded stream as SamplingRequest.select with a single lane. Requests are grouped only when the
+    choose kernel constants (top-k and top-p use) agree and no probability report is requested."""
+
+    def __init__(self, samplers):
+        kinds = {self.kind(s) for s in samplers}
+        if len(kinds) != 1 or None in kinds:
+            raise ValueError("samplers in one batch must share kernel constants and report nothing")
+        self.samplers = samplers
+        self.use_top_k, self.use_top_p = kinds.pop()
+        self._options = {}
+
+    @staticmethod
+    def kind(sampler):
+        if sampler is None or sampler.greedy or sampler.report or sampler.raw_report or sampler.requested_ids:
+            return None
+        if len(sampler.counters) != 1:
+            return None
+        return (sampler.top_k > 0, sampler.top_p < 1.0)
+
+    def select(self, head, hidden, lanes):
+        width = hidden.shape[0]
+        if width != len(self.samplers) or tuple(lanes) != tuple(range(width)):
+            raise ValueError("group sampler rows must match the batch")
+        rows = width + width % 2
+        pad = rows - width
+        device = head.device
+        with profile.span("sampling_options_upload", device=device):
+            if device not in self._options:
+                ss = self.samplers
+                self._options[device] = (
+                    torch.tensor([s.seed for s in ss] + [0] * pad, dtype=torch.int32).to(device),
+                    torch.tensor([s.temperature for s in ss] + [1.0] * pad, dtype=torch.float32).to(device),
+                    torch.tensor([s.top_k for s in ss] + [-1] * pad, dtype=torch.int32).to(device),
+                    torch.tensor([s.top_p for s in ss] + [1.0] * pad, dtype=torch.float32).to(device),
+                )
+            seeds, temperature, top_k, top_p = self._options[device]
+            counters = torch.tensor([_int32(s.counters[0]) for s in self.samplers] + [0] * pad,
+                                    dtype=torch.int32).to(device)
+        projection_key = ("project", width)
+        if projection_key not in head.sampling_modules:
+            axes = dict(T=width, D=hidden.shape[-1], C=2, V=head.padded // 2, Rows=rows, Total=head.padded)
+            head.sampling_modules[projection_key] = compile_tcl(
+                project_sampling_logits, axes, hidden, head.weight, device=device,
+            )
+        logits, = profile.call(
+            "lm_head_project", head.sampling_modules[projection_key], hidden, head.weight, device=device,
+        )
+        args = logits, seeds, counters, temperature, top_k, top_p
+        sample_key = ("choose", rows, False, self.use_top_k, self.use_top_p, False)
+        if sample_key not in head.sampling_modules:
+            axes = dict(Rows=rows, Total=head.padded, Real=head.rows, Groups=rows // 2, Pair=2)
+            head.sampling_modules[sample_key] = compile_tcl(
+                choose_without_report, axes, *args, device=device,
+                constexpr={"greedy": False, "use_top_k": self.use_top_k, "use_top_p": self.use_top_p},
+            )
+        result = profile.call("sample_select", head.sampling_modules[sample_key], *args, device=device)
+        return result[0][:width]
+
+    def consume(self, chosen):
+        with profile.span("sampling_result_wait_copy"):
+            tokens = chosen.cpu().tolist()
+        if any(not 0 <= token < 200058 for token in tokens):
+            raise RuntimeError("sampler returned an ID outside the text vocabulary")
+        for sampler in self.samplers:
+            sampler.counters[0] += 1
+        return tokens

@@ -8,6 +8,7 @@
   "INKLING_PREFILL_WIDTH": "1024",
   "INK_AOT_HEAD": "1",
   "INK_ASYNC_GROUP": "1",
+  "INK_ASYNC_WIDTHS": "2,4",
   "INK_BATCH_LONG": "1",
   "INK_BATCH_ROUTER": "fixbfp_2_std,fixbp_4_std",
   "INK_BOUND_PREFIX": "1",

@@ -24,7 +24,7 @@ class Reader:
 
 def _widths():
     if os.getenv("INK_ASYNC_GROUP")!="1":return ()
-    return tuple(int(x) for x in os.getenv("INK_ASYNC_WIDTHS","2").split(",") if x)
+    return tuple(int(x) for x in os.getenv("INK_ASYNC_WIDTHS","2,4").split(",") if x)
 
 def eligible(r,m):
     requests=m.get("requests",())

@@ -24,7 +24,7 @@ for _module in (ft,_tcl):
 print("INKLING SDK",sys.prefix,ft.__file__,_tcl.__file__,flush=True)
 import torch
 
-from device_sampling import SamplingRequest
+from device_sampling import GroupSampler, SamplingRequest
 from engine import DecodeBatchAllocationError, Engine, RequestState
 import inkling_profile as profile
 from inkling_step_sequence import _prefix_attention
@@ -60,6 +60,7 @@ class DeviceRunner:
         self.reporting_requests = set()
         self.prompt_decoder = PromptDecoder()
         self.schedule_index = 0
+        self.sample_batch = os.getenv("INK_SAMPLE_BATCH", "1") == "1"
         self.workspace_retry_at = {}
         self.profile_stride = max(1, int(os.environ.get("INKLING_PROFILE_SCHEDULE_STRIDE", "32")))
         self.slow_schedule_ns = max(0, int(os.environ.get("INKLING_SLOW_SCHEDULE_MS", "0"))) * 1_000_000
@@ -298,6 +299,7 @@ class DeviceRunner:
                 request.state.attention.scheduler_blocks = request.scheduler_blocks
         outputs = [[] for _ in requests]
         decode, final_prompt, suffix = [], [], []
+        sampled = []
         short_prefills = {}
         spread = (self.spread_mixed_pages and self.operator.remote_prefix is not None
                   and len(requests) > 1 and any(count == 1 and start >= self.requests[rid].prompt_length
@@ -328,6 +330,9 @@ class DeviceRunner:
                     continue
             if (request.sampler is not None and count == 1 and start == len(request.tokens) - 1
                     and request.state is not None and start == request.state.position >= request.prompt_length):
+                if self.sample_batch:
+                    sampled.append((index, request))
+                    continue
                 if batches is not None:
                     batches.append(("sample_decode", 1, start, 1))
                 outputs[index] = self.decode_single(request)
@@ -353,6 +358,8 @@ class DeviceRunner:
             outputs[index] = self.run_request(request, start, count)
             if spread and count > 1 and start + count < request.prompt_length:
                 self.operator.remote_prefix.spread_pages(request, self.operator, start, count)
+        if sampled:
+            self.run_sampled(sampled, outputs, batches)
         for count, cohort in short_prefills.items():
             self.run_short_prefills(cohort, count, outputs, batches)
         if suffix:
@@ -501,6 +508,44 @@ class DeviceRunner:
         if self.bursts59<=3 or self.bursts59%1024==0:
             print("DECODE59 groups",self.bursts59,"width",k,flush=True)
         return self.take59(q)
+
+    def run_sampled(self, sampled, outputs, batches):
+        """Decode sampled requests in physical batches when their sampling kernels agree."""
+        kinds = {}
+        for entry in sampled:
+            kinds.setdefault(GroupSampler.kind(entry[1].sampler), []).append(entry)
+        for kind, items in kinds.items():
+            first = 0
+            if kind is not None:
+                for width in reversed(self.engine.expert_batch_widths):
+                    if width < 2 or self.schedule_index < self.workspace_retry_at.get(width, 0):
+                        continue
+                    while first + width <= len(items):
+                        group = items[first:first + width]
+                        try:
+                            self.decode_sampled_group(group, outputs)
+                        except DecodeBatchAllocationError:
+                            profile.count("decode_workspace_width_retries")
+                            self.workspace_retry_at[width] = self.schedule_index + 32
+                            break
+                        if batches is not None:
+                            batches.append(("sample_decode", width, min(r.state.position for _, r in group), 1))
+                        profile.count("batched_sample_rows", width)
+                        first += width
+            for index, request in items[first:]:
+                if batches is not None:
+                    batches.append(("sample_decode", 1, request.state.position, 1))
+                outputs[index] = self.decode_single(request)
+
+    def decode_sampled_group(self, group, outputs):
+        requests = [request for _, request in group]
+        sampler = GroupSampler([request.sampler for request in requests])
+        tokens = self.engine.step_paged_greedy_batch([request.tokens[-1] for request in requests],
+                                                    tuple(request.state for request in requests), sampler=sampler)
+        for (index, request), picked in zip(group, tokens, strict=True):
+            request.tokens.append(picked)
+            request.last_device_token = None
+            outputs[index] = [picked]
 
     def decode_group(self, group, outputs):
         defer = all(getattr(request, "defer_greedy", False) for _, request in group)

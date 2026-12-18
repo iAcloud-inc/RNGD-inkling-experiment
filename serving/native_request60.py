@@ -11,7 +11,6 @@ def fname(f):
 
 def normalize(z):
     if z.get('store') is False:z.pop('store')
-    z.setdefault('temperature',0)
     if z.get('reasoning_effort') is None:z['reasoning_effort']='medium'
     if z.get('reasoning_effort')=='off':z['reasoning_effort']='none'
     messages=z.get('messages')
@@ -51,7 +50,11 @@ def normalize(z):
     tools=z.get('tools') or []
     check(isinstance(tools,list),'expected function tools')
     choice=z.get('tool_choice') or 'auto'
-    check(choice in ('auto','none'),'supported tool_choice values are auto and none')
+    named=None
+    if isinstance(choice,dict):
+        check(choice.get('type')=='function','expected function tool_choice')
+        named=fname(choice.get('function'))
+    else:check(choice in ('auto','none','required'),'supported tool_choice values are auto, none, required and a named function')
     if tools and choice!='none':
         names=set()
         for t in tools:
@@ -59,6 +62,11 @@ def normalize(z):
             n=fname(t.get('function'))
             check(n not in names,'duplicate function name')
             names.add(n)
+        # Inkling has no constrained tool grammar; native vLLM parses required and named
+        # choices like auto. A named choice also narrows the offered tools to that function.
+        if named is not None:
+            check(named in names,'tool_choice names an unknown function')
+            z['tools']=[t for t in tools if t['function']['name']==named]
         z['tool_choice']='auto'
     else:
         for k in ('tools','tool_choice','parallel_tool_calls'):z.pop(k,None)

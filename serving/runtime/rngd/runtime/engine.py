@@ -404,7 +404,7 @@ class Engine:
             state.decode_batch = None
             state.decode_lane = -1
 
-    def step_paged_greedy_batch(self, token_ids, states, *, select_tokens=True, defer=False):
+    def step_paged_greedy_batch(self, token_ids, states, *, select_tokens=True, defer=False, sampler=None):
         if len(states) not in self.expert_batch_widths or len(token_ids) != len(states):
             raise ValueError("paged greedy batch width requires an installed exact quantizer set")
         if any(not state.usable or state.position >= self.capacity for state in states):
@@ -423,11 +423,12 @@ class Engine:
             else:
                 profile.count("resident_decode_batch_steps")
             ids = batch.last_device_ids if batch.last_ids == token_ids else torch.tensor(token_ids, dtype=torch.int32)
-            prepared=(ids.to(self.device),) if select_tokens else self.prepare_inputs(ids)
+            inline = select_tokens and sampler is None
+            prepared=(ids.to(self.device),) if inline else self.prepare_inputs(ids)
             width = len(states)
             had_head = width in self.head.modules
             try:
-                if select_tokens:
+                if inline:
                     self.head.prepare(width)
             except torch.OutOfMemoryError as error:
                 raise DecodeBatchAllocationError(f"cannot load the output head for {width} requests") from error
@@ -436,14 +437,18 @@ class Engine:
             try:
                 with profile.sdk_decode_trace(self.device, len(states)):
                     completed, picked = paged_decode_step(self, states, prepared, batch.conv, batch.completed,
-                                                          True, None, None, batch=batch, select_tokens=select_tokens,inline_ids=select_tokens)
+                                                          True, sampler, tuple(range(width)) if sampler is not None else None,
+                                                          batch=batch, select_tokens=select_tokens, inline_ids=inline)
             except DecodeBatchAllocationError:
                 if not had_head:
                     self.head.modules.pop(width, None)
                 for state in states:
                     state.usable = True
                 raise
-            tokens = [None]*width if defer else picked.cpu().tolist() if picked is not None else None
+            if sampler is not None:
+                tokens = sampler.consume(picked)
+            else:
+                tokens = [None]*width if defer else picked.cpu().tolist() if picked is not None else None
             batch.completed = completed
             batch.last_ids = tokens
             batch.last_device_ids = picked

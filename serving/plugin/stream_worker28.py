@@ -51,7 +51,7 @@ class StreamWorker(InklingWorker):
         simple=(not s.scheduled_new_reqs and not s.finished_req_ids and not s.preempted_req_ids
             and len(cached.req_ids)==len(s.num_scheduled_tokens)==s.total_num_scheduled_tokens
             and (len(cached.req_ids)==1 or (os.getenv("INK_ASYNC_GROUP")=="1"
-                 and str(len(cached.req_ids)) in os.getenv("INK_ASYNC_WIDTHS","2").split(",")))
+                 and str(len(cached.req_ids)) in os.getenv("INK_ASYNC_WIDTHS","2,4").split(",")))
             and not cached.resumed_req_ids and all(v is None for v in cached.new_block_ids)
             and all(s.num_scheduled_tokens.get(x)==1 for x in cached.req_ids))
         if simple:
