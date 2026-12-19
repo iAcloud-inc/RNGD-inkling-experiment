@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import secrets
 
 import furiosa.tcl as tcl
@@ -380,6 +381,9 @@ class SamplingRequest:
         return tokens
 
 
+_GROUP_OPTIONS = {}
+
+
 class GroupSampler:
     """One sampled token per request in a physical decode batch.
 
@@ -393,7 +397,8 @@ class GroupSampler:
             raise ValueError("samplers in one batch must share kernel constants and report nothing")
         self.samplers = samplers
         self.use_top_k, self.use_top_p = kinds.pop()
-        self._options = {}
+        self._options = _GROUP_OPTIONS
+        self._option_key = tuple((s.seed, s.temperature, s.top_k, s.top_p) for s in samplers)
 
     @staticmethod
     def kind(sampler):
@@ -411,15 +416,18 @@ class GroupSampler:
         pad = rows - width
         device = head.device
         with profile.span("sampling_options_upload", device=device):
-            if device not in self._options:
+            key = (device, self._option_key)
+            if key not in self._options:
+                if len(self._options) >= 256:
+                    self._options.clear()
                 ss = self.samplers
-                self._options[device] = (
+                self._options[key] = (
                     torch.tensor([s.seed for s in ss] + [0] * pad, dtype=torch.int32).to(device),
                     torch.tensor([s.temperature for s in ss] + [1.0] * pad, dtype=torch.float32).to(device),
                     torch.tensor([s.top_k for s in ss] + [-1] * pad, dtype=torch.int32).to(device),
                     torch.tensor([s.top_p for s in ss] + [1.0] * pad, dtype=torch.float32).to(device),
                 )
-            seeds, temperature, top_k, top_p = self._options[device]
+            seeds, temperature, top_k, top_p = self._options[key]
             counters = torch.tensor([_int32(s.counters[0]) for s in self.samplers] + [0] * pad,
                                     dtype=torch.int32).to(device)
         projection_key = ("project", width)
@@ -442,7 +450,37 @@ class GroupSampler:
         result = profile.call("sample_select", head.sampling_modules[sample_key], *args, device=device)
         return result[0][:width]
 
-    def consume(self, chosen):
+    inline = os.getenv("INK_INLINE_SAMPLE", "1") == "1"
+
+    def inline_spec(self, width):
+        return (width + width % 2, self.use_top_k, self.use_top_p)
+
+    def inline_operands(self, head, width):
+        """Seeds, counters, temperature, top-k, top-p as device tensors (counters change every step)."""
+        rows = width + width % 2
+        pad = rows - width
+        device = head.device
+        key = (device, self._option_key)
+        if key not in self._options:
+            if len(self._options) >= 256:
+                self._options.clear()
+            ss = self.samplers
+            self._options[key] = (
+                torch.tensor([s.seed for s in ss] + [0] * pad, dtype=torch.int32).to(device),
+                torch.tensor([s.temperature for s in ss] + [1.0] * pad, dtype=torch.float32).to(device),
+                torch.tensor([s.top_k for s in ss] + [-1] * pad, dtype=torch.int32).to(device),
+                torch.tensor([s.top_p for s in ss] + [1.0] * pad, dtype=torch.float32).to(device),
+            )
+        seeds, temperature, top_k, top_p = self._options[key]
+        counters = torch.tensor([_int32(s.counters[0]) for s in self.samplers] + [0] * pad,
+                                dtype=torch.int32).to(device)
+        return seeds, counters, temperature, top_k, top_p
+
+    def consume(self, chosen, defer=False):
+        if defer:
+            for sampler in self.samplers:
+                sampler.counters[0] += 1
+            return [None] * len(self.samplers)
         with profile.span("sampling_result_wait_copy"):
             tokens = chosen.cpu().tolist()
         if any(not 0 <= token < 200058 for token in tokens):
@@ -450,3 +488,26 @@ class GroupSampler:
         for sampler in self.samplers:
             sampler.counters[0] += 1
         return tokens
+
+
+def inline_sampling_programs(head, width, rows, use_top_k, use_top_p):
+    """Compiled projection and choose programs for an in-sequence sampled head (GroupSampler cache keys)."""
+    device = head.device
+    projection_key = ("project", width)
+    if projection_key not in head.sampling_modules:
+        hidden = torch.empty(width, head.weight.shape[-1], dtype=torch.bfloat16)
+        axes = dict(T=width, D=head.weight.shape[-1], C=2, V=head.padded // 2, Rows=rows, Total=head.padded)
+        head.sampling_modules[projection_key] = compile_tcl(
+            project_sampling_logits, axes, hidden, head.weight, device=device,
+        )
+    sample_key = ("choose", rows, False, use_top_k, use_top_p, False)
+    if sample_key not in head.sampling_modules:
+        args = (torch.empty(rows, head.padded, dtype=torch.bfloat16), torch.empty(rows, dtype=torch.int32),
+                torch.empty(rows, dtype=torch.int32), torch.empty(rows, dtype=torch.float32),
+                torch.empty(rows, dtype=torch.int32), torch.empty(rows, dtype=torch.float32))
+        axes = dict(Rows=rows, Total=head.padded, Real=head.rows, Groups=rows // 2, Pair=2)
+        head.sampling_modules[sample_key] = compile_tcl(
+            choose_without_report, axes, *args, device=device,
+            constexpr={"greedy": False, "use_top_k": use_top_k, "use_top_p": use_top_p},
+        )
+    return head.sampling_modules[projection_key], head.sampling_modules[sample_key]

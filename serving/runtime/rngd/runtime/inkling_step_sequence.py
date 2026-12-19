@@ -315,6 +315,11 @@ def paged_decode_step(engine, states, prepared, conv, completed, emit, sampler, 
 
     ring_full=(width==1 and states[0].position>=1023 and operator.base.capacity==1024 and os.getenv("INK_SKIP_MASK")=="1")
     if ring_full:key=(*key,"full_slide_1024")
+    sample=None
+    if inline_ids and sampler is not None:
+        sample=sampler.inline_spec(width)
+        operands.extend(sampler.inline_operands(engine.head,width))
+        key=(*key,("inline_sample",*sample))
     plans = engine.paged_step_sequences
     if key not in plans:
         with profile.span("paged_step_sequence_build"):
@@ -323,7 +328,7 @@ def paged_decode_step(engine, states, prepared, conv, completed, emit, sampler, 
                                          dynamic_append, resident, contiguous, old_prefix, tail_pages,
                                          scan_tail=scan_tail, partial_tail=partial_tail,
                                          single_reference_prefix=single_reference_prefix, explicit_append=explicit_append,
-                                         grouped_tail=grouped_tail, private_tail_offsets=private_tail_offsets,short_pages=short_pages,inline_ids=inline_ids,recent_tiles=recent_tiles,hf_pages=hf_pages,end_label=end_label,ring_full=ring_full)
+                                         grouped_tail=grouped_tail, private_tail_offsets=private_tail_offsets,short_pages=short_pages,inline_ids=inline_ids,recent_tiles=recent_tiles,hf_pages=hf_pages,end_label=end_label,ring_full=ring_full,sample=sample)
                 profile.record_program_plan(plans[key][1], phase="decode", width=width,
                                             shared_chunks=shared_chunks, partial_tail=partial_tail)
             except torch.OutOfMemoryError as error:
@@ -372,7 +377,7 @@ def paged_decode_step(engine, states, prepared, conv, completed, emit, sampler, 
     if width == 1 and states[0].capture_prefix_readout:
         states[0].attention.prefix_readout = hidden
     if inline_ids:
-        return results[:4], results[5]
+        return results[:4], (results[5] if sample is None else results[5][:width])
     return results[:4], engine.head(hidden) if sampler is None else sampler.select(engine.head, hidden, lanes)
 
 
@@ -486,9 +491,12 @@ def paged_prefill_step(engine, state, prepared, emit, sampler, lanes, active=Non
 
 def _build_paged(engine, state, operands, width, emit, share_prefix, batch_projection, dynamic_append, resident,
                  contiguous, old_prefix, tail_pages, *, prefill=False, short_headers=False, scan_tail=False, partial_tail=False,
-                 single_reference_prefix=False, explicit_append=False, grouped_tail=False, private_tail_offsets=False,short_pages=0, causal_sliding=False, inline_ids=False,recent_tiles=0,hf_pages=0,prefill_recent=0,end_label=None,edge_plan=(),ring_full=False,pad56=False):
+                 single_reference_prefix=False, explicit_append=False, grouped_tail=False, private_tail_offsets=False,short_pages=0, causal_sliding=False, inline_ids=False,recent_tiles=0,hf_pages=0,prefill_recent=0,end_label=None,edge_plan=(),ring_full=False,pad56=False,sample=None):
     cap = Capture(engine.expert_modules, engine.device)
     refs = cap.inputs(operands)
+    if sample:
+        cap.sample=(sample,refs[-5:])
+        refs=refs[:-5]
     cap.ring_full=ring_full
     if pad56:
         cap.selected56=refs[-2]
@@ -1305,7 +1313,14 @@ def _capture_traversal(engine, state, cap, prepared, conv, completed, width, emi
     outputs = [*virtual_state.completed]
     if emit:
         outputs.append(hidden)
-        if inline_ids:
+        if inline_ids and getattr(cap,"sample",None):
+            from device_sampling import inline_sampling_programs
+            (rows,use_top_k,use_top_p),(seeds,counters,temperature,top_k,top_p)=cap.sample
+            projection,choose=inline_sampling_programs(engine.head,width,rows,use_top_k,use_top_p)
+            logits,=cap.emit(projection,(hidden,engine.head.weight),label="lm_head_project")
+            picked=cap.emit(choose,(logits,seeds,counters,temperature,top_k,top_p),label="sample_select")[0]
+            outputs.append(picked)
+        elif inline_ids:
             if boost.rank and width in boost.headwidths and not prefill:
                 picked=boost.pick(cap,hidden,engine.head.weight)
             elif engine.head.screened is not None and width == 1:

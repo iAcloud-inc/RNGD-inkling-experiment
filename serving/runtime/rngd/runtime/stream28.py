@@ -33,9 +33,19 @@ def eligible(r,m):
     if len(requests)!=1 and len(requests) not in _widths():return ()
     batch=None
     group=[]
+    kinds=set()
+    plain=False
     for lane,(name,pos,width) in enumerate(requests):
         q=r.requests.get(name)
-        if (width!=1 or q is None or getattr(q,"limit59",0) or q.sampler is not None or q.state is None
+        if q is not None and q.sampler is not None:
+            if os.getenv("INK_ASYNC_SAMPLED","1")!="1":return ()
+            from device_sampling import GroupSampler
+            kinds.add(GroupSampler.kind(q.sampler))
+            if (None in kinds or len(kinds)>1 or plain or not getattr(r,"sample_batch",False)
+                    or (len(requests)>1 and len(requests) not in getattr(r,"sampled_ready",()))):return ()
+        elif kinds:return ()
+        else:plain=True
+        if (width!=1 or q is None or getattr(q,"limit59",0) or q.state is None
                 or pos!=q.state.position or pos<q.prompt_length or pos!=len(q.tokens)-1):return ()
         if len(requests)==1:
             return (q,) if q.last_device_token is not None else ()
@@ -103,6 +113,8 @@ def serve(sock,runner,calls):
                 if exact!=values:raise RuntimeError(f"async copy mismatch {values} {exact}")
         else:
             values=[int(v) for v in result.cpu().reshape(-1).tolist()]
+        if any(q.sampler is not None for q in group) and any(not 0<=v<200058 for v in values):
+            raise RuntimeError("sampler returned an ID outside the text vocabulary")
         for q,at,value in zip(group,places,values,strict=True):
             q.tokens[at]=value
         if len(group)>1:

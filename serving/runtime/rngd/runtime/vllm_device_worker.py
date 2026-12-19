@@ -540,12 +540,16 @@ class DeviceRunner:
     def decode_sampled_group(self, group, outputs):
         requests = [request for _, request in group]
         sampler = GroupSampler([request.sampler for request in requests])
+        defer = all(getattr(request, "defer_greedy", False) for request in requests)
         tokens = self.engine.step_paged_greedy_batch([request.tokens[-1] for request in requests],
-                                                    tuple(request.state for request in requests), sampler=sampler)
+                                                    tuple(request.state for request in requests),
+                                                    sampler=sampler, defer=defer)
         for (index, request), picked in zip(group, tokens, strict=True):
             request.tokens.append(picked)
             request.last_device_token = None
-            outputs[index] = [picked]
+            outputs[index] = [] if defer else [picked]
+        # stream28 defers a sampled width only after one synchronous step built its graph.
+        self.sampled_ready = getattr(self, "sampled_ready", set()) | {len(group)}
 
     def decode_group(self, group, outputs):
         defer = all(getattr(request, "defer_greedy", False) for _, request in group)
@@ -573,8 +577,26 @@ class DeviceRunner:
         token = request.last_device_token
         if token is None:
             token = torch.tensor([request.tokens[-1]], dtype=torch.int32)
+        sampler = request.sampler
+        inline = GroupSampler.inline and GroupSampler.kind(sampler) is not None
+        if inline:
+            sampler = GroupSampler([sampler])
+            if token.device != self.engine.device:
+                token = token.to(self.engine.device)
         with profile.sdk_decode_trace(self.engine.device, 1):
-            result = self.engine.step(token, request.state, emit=True, sampler=request.sampler, lanes=(0,))
+            result = self.engine.step(token, request.state, emit=True, sampler=sampler, lanes=(0,))
+        if inline:
+            if getattr(self.operator, "prefetch_decode_rows", False):
+                self.operator.prepare_next_row_views(request.state.attention, request.state.position)
+            if request.defer_greedy:
+                sampler.consume(result, defer=True)
+                request.last_device_token = result
+                request.tokens.append(None)
+                return []
+            picked = sampler.consume(result)[0]
+            request.tokens.append(picked)
+            request.last_device_token = result
+            return [picked]
         if getattr(self.operator, "prefetch_decode_rows", False):
             self.operator.prepare_next_row_views(request.state.attention, request.state.position)
         return self.record_selection(request, result)
@@ -721,6 +743,12 @@ class DeviceRunner:
     def record_selection(self, request, result):
         if request.sampler is None:
             return self.record_greedy(request, result)
+        if request.defer_greedy and GroupSampler.kind(request.sampler) is not None:
+            # Same contract as record_greedy: stream28 reads the device token one step later.
+            request.sampler.counters[0] += 1
+            request.last_device_token = result[0]
+            request.tokens.append(None)
+            return []
         picked = request.sampler.consume(result, (0,), (True,))[0]
         request.tokens.append(picked)
         request.last_device_token = result[0]

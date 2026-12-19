@@ -382,7 +382,8 @@ class Engine:
             raise ValueError('context capacity exhausted')
         self._detach_decode_lane(state)
         inline_ids = (prepared is None and isinstance(token_id,torch.Tensor) and token_id.device == self.device
-                      and token_id.shape == (1,) and token_id.dtype == torch.int32 and sampler is None and emit
+                      and token_id.shape == (1,) and token_id.dtype == torch.int32
+                      and (sampler is None or getattr(sampler, "inline", False)) and emit
                       and isinstance(state.operator, PagedDeviceAttention) and getattr(self,"inline_decode_io",True))
         if inline_ids:
             prepared=(token_id,)
@@ -423,12 +424,12 @@ class Engine:
             else:
                 profile.count("resident_decode_batch_steps")
             ids = batch.last_device_ids if batch.last_ids == token_ids else torch.tensor(token_ids, dtype=torch.int32)
-            inline = select_tokens and sampler is None
+            inline = select_tokens and (sampler is None or getattr(sampler, "inline", False))
             prepared=(ids.to(self.device),) if inline else self.prepare_inputs(ids)
             width = len(states)
             had_head = width in self.head.modules
             try:
-                if inline:
+                if inline and sampler is None:
                     self.head.prepare(width)
             except torch.OutOfMemoryError as error:
                 raise DecodeBatchAllocationError(f"cannot load the output head for {width} requests") from error
@@ -446,7 +447,7 @@ class Engine:
                     state.usable = True
                 raise
             if sampler is not None:
-                tokens = sampler.consume(picked)
+                tokens = sampler.consume(picked, defer=defer)
             else:
                 tokens = [None]*width if defer else picked.cpu().tolist() if picked is not None else None
             batch.completed = completed
