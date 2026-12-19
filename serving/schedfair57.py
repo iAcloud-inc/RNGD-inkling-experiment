@@ -46,7 +46,7 @@ class ServingScheduler(InklingScheduler):
             self._clock=path.open('x',buffering=1)
     def add_request(self,request,*args,**kwargs):
         params=request.sampling_params
-        if params is not None and params.repetition_detection is None:
+        if params is not None and params.repetition_detection is None and os.getenv("INK_REPEAT_GUARD","0")=="1":
             from vllm.sampling_params import RepetitionDetectionParams
             params.repetition_detection=RepetitionDetectionParams(
                 min_pattern_size=8, max_pattern_size=512, min_count=3)
@@ -258,7 +258,7 @@ class ServingScheduler(InklingScheduler):
     def _update_request_with_output(self,request,*args,**kwargs):
         result=super()._update_request_with_output(request,*args,**kwargs)
         params=request.sampling_params
-        if not result[0] or params is None:
+        if not result[0] or params is None or os.getenv("INK_REPEAT_GUARD","0")!="1":
             return result
         exact=result[1] and request.stop_reason=="repetition_detected"
         if result[1] and not exact:

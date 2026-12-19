@@ -382,6 +382,39 @@ class SamplingRequest:
 
 
 _GROUP_OPTIONS = {}
+_COUNTER_TABLES = {}
+_COUNTER_TABLE = os.getenv("INK_COUNTER_TABLE", "1") == "1"
+_COUNTER_SPAN = int(os.getenv("INK_COUNTER_SPAN", "4096"))
+
+
+def _group_counters(samplers, pad, device):
+    """Per-row sampling counters on the device without a per-step host upload.
+
+    The first call for a sampler group uploads a [span, rows] table whose row d holds every
+    request's current counter plus d (pad rows stay 0). Later steps return a device view of the
+    row that matches the host counters exactly, so the random stream is unchanged; any mismatch
+    (new group, counter jump, span exhausted) rebuilds the table from the current counters."""
+    current = [s.counters[0] for s in samplers]
+    if not _COUNTER_TABLE:
+        return torch.tensor([_int32(c) for c in current] + [0] * pad, dtype=torch.int32).to(device)
+    rows = len(current) + pad
+    key = (device, rows, tuple(map(id, samplers)))
+    entry = _COUNTER_TABLES.get(key)
+    if entry is not None:
+        base, flat, span = entry
+        step = current[0] - base[0]
+        if 0 <= step < span and all(c - b == step for c, b in zip(current, base)):
+            return flat.narrow(0, step * rows, rows)
+    if len(_COUNTER_TABLES) >= 64:
+        _COUNTER_TABLES.clear()
+    span = _COUNTER_SPAN
+    host = torch.tensor(current, dtype=torch.int64).unsqueeze(0) + torch.arange(span, dtype=torch.int64).unsqueeze(1)
+    host = ((host + (1 << 31)) & ((1 << 32) - 1)) - (1 << 31)
+    if pad:
+        host = torch.cat([host, torch.zeros(span, pad, dtype=torch.int64)], 1)
+    flat = host.to(torch.int32).reshape(-1).contiguous().to(device)
+    _COUNTER_TABLES[key] = (current, flat, span)
+    return flat.narrow(0, 0, rows)
 
 
 class GroupSampler:
@@ -428,8 +461,7 @@ class GroupSampler:
                     torch.tensor([s.top_p for s in ss] + [1.0] * pad, dtype=torch.float32).to(device),
                 )
             seeds, temperature, top_k, top_p = self._options[key]
-            counters = torch.tensor([_int32(s.counters[0]) for s in self.samplers] + [0] * pad,
-                                    dtype=torch.int32).to(device)
+            counters = _group_counters(self.samplers, pad, device)
         projection_key = ("project", width)
         if projection_key not in head.sampling_modules:
             axes = dict(T=width, D=hidden.shape[-1], C=2, V=head.padded // 2, Rows=rows, Total=head.padded)
@@ -456,7 +488,7 @@ class GroupSampler:
         return (width + width % 2, self.use_top_k, self.use_top_p)
 
     def inline_operands(self, head, width):
-        """Seeds, counters, temperature, top-k, top-p as device tensors (counters change every step)."""
+        """Seeds, counters, temperature, top-k, top-p as device tensors (counters from a resident table)."""
         rows = width + width % 2
         pad = rows - width
         device = head.device
@@ -472,8 +504,7 @@ class GroupSampler:
                 torch.tensor([s.top_p for s in ss] + [1.0] * pad, dtype=torch.float32).to(device),
             )
         seeds, temperature, top_k, top_p = self._options[key]
-        counters = torch.tensor([_int32(s.counters[0]) for s in self.samplers] + [0] * pad,
-                                dtype=torch.int32).to(device)
+        counters = _group_counters(self.samplers, pad, device)
         return seeds, counters, temperature, top_k, top_p
 
     def consume(self, chosen, defer=False):

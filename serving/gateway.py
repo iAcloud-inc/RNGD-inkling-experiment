@@ -497,7 +497,7 @@ class Router:
         model=dict(id=MODEL,object='model',created=self.created,owned_by='local',
             name='Inkling 2 Mini (RNGD)',api='chat_completions',reasoning=True,
             thinking_levels=['off','minimal','low','medium','high','xhigh'],default_thinking_level='medium',
-            max_model_len=131072,context_window=131072,max_output_tokens=16384,
+            max_model_len=131072,context_window=131072,max_output_tokens=65536,
             input=['text','image'] if vision else ['text'],
             capabilities=dict(vision=vision,tool_calls=True,reasoning=True,streaming=True),
             max_images_per_request=MAX_IMAGES if vision else 0,

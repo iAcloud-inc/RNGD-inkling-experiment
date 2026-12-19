@@ -76,7 +76,7 @@ def media_request(z):
 
     limit=z.get('max_tokens')
     check(limit is None or (type(limit) is int and limit>0),'invalid output budget')
-    z['max_tokens']=min(limit or 16384,16384)
+    z['max_tokens']=min(limit or 65536,65536)
     for m in z['messages']:
         if isinstance(m.get('content'),list):
             for p in m['content']:
@@ -101,5 +101,5 @@ def count_inputs(template,payload,unsupported):
 def set_budget(payload,n):
     check(0<n<131072,'input must leave at least one token in the 131072 token context')
     cap=payload.get('max_tokens')
-    payload['max_tokens']=min(16384 if cap is None else cap,16384,131072-n)
+    payload['max_tokens']=min(65536 if cap is None else cap,65536,131072-n)
     check(payload.get('min_tokens',0)<=payload['max_tokens'],'not enough context for min_tokens')

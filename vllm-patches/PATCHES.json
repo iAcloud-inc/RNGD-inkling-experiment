@@ -1,0 +1,10 @@
+{
+ "vllm/parser/engine/parser_engine.py": {
+  "base_sha256": "d1075deeb25b4872e92752d7ef0598a07a747afaf2afc56058ec30c6dc1da89a",
+  "patched_sha256": "d1f04fc1b4fd683559440cb38d24eb11200c36fc8210e4af8b6228071b96b8c8"
+ },
+ "vllm/parser/inkling.py": {
+  "base_sha256": "d62d241a2494d56ef6fe210a64eb3ed2a0004c5ce5a467761b004601346424ef",
+  "patched_sha256": "b05eee634bbe57ee9d8bfab8fefe691ecf47fc48777a2c5a53b9764a70ceee51"
+ }
+}
