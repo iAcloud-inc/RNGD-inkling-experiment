@@ -82,7 +82,7 @@ def from_pil(src,text,client,row_limit):
         img.paste(layer,mask=layer.getchannel('A'))
     elif img.mode!='RGB':img=img.convert('RGB')
     document = reading and not hangul
-    cap = 511 if hangul else int(os.environ['INK_DOCUMENT_ROWS' if document else 'INK_VISION_ROWS'])
+    cap = int(os.environ['INK_DOCUMENT_ROWS' if document else 'INK_VISION_ROWS'])
     img,_,cap=viswide57.resize_for_task(img,document,min(row_limit or cap,cap))
     w,h=img.size
     n=((w+39)//40)*((h+39)//40)
