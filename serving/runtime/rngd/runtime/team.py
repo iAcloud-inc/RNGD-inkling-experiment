@@ -26,13 +26,23 @@ def install(owner,shadow,cap):
     if not levels:return
     choices,width,build,_=cap.team
     previous=shadow._layer
+    fold=os.getenv('INK_FOLD_FUSE','1')=='1' and not getattr(shadow.ops,'prefill',False)
+    if fold:
+        base_mlp=shadow.ops.fixed_mlp_output
+        def mlp(residual,activation,history,weight):
+            if type(activation).__name__=='LazyFold':
+                return cap.emit_runnable(owner.image(activation.name),[*activation.args,residual,history,weight],activation.name)[0]
+            return base_mlp(residual,activation,history,weight)
+        shadow.ops.fixed_mlp_output=mlp
     def wrapped(i,slot,hidden,completed,st,messages=None,*,first_input=None):
         shared=messages is None
         kind=choices[int(not shared)]
         edge=i%6==0
         depth=f'edge{completed}' if edge else f'front{completed+1}'
         if i%6==5 or (depth not in levels and 'all' not in levels) or kind=='-':
-            return previous(i,slot,hidden,completed,st,messages,first_input=first_input)
+            owner._fold_ok=fold
+            try:return previous(i,slot,hidden,completed,st,messages,first_input=first_input)
+            finally:owner._fold_ok=False
         if shadow._next_attention is not None:raise RuntimeError('unexpected joined input')
         p=shadow.layers[i]
         w=st.operator.base.weights[i]
@@ -49,7 +59,9 @@ def install(owner,shadow,cap):
             st.completed[completed]=done
             completed+=1
         else:skip,act=part
-        transformed=shadow._expert_forward(i,act)
+        owner._fold_ok=fold
+        try:transformed=shadow._expert_forward(i,act)
+        finally:owner._fold_ok=False
         h=shadow.ops.fixed_mlp_output(skip,transformed,st.conv[slot][1],p['conv'][1])
         return h,completed
     shadow._layer=wrapped

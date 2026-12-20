@@ -10,6 +10,13 @@ from device_head import compile_tcl
 from headops import rerank,quant
 from fastg import streaming, groupbank
 ROOT=Path(__file__).resolve().parents[3]
+class LazyFold:
+    """B2/B4 store-path expert deferred so team.py emits it fused with the post-MLP fold (one task instead of two)."""
+    def __init__(self,name,args):self.name=name;self.args=args
+# fused kernels are bit-identical to expert + fixed_mlp_output (fixbpfoldr materializes the router outputs for that)
+FOLDED={'fixbp_4_std':'fixbpfoldr_4_std','fixbfp_2_std':'fixbfpfold_2_std'}
+
+
 def config():
     return CompilerConfig(implicit_type_casting=False,tactic_hint=TacticHintConfig.ForLlmModelIOBound,tactic_sorting_policy=TacticSortingPolicy.ByEstimation,scheduler_beam_search=False,hierarchical_tactic_population=False,max_num_unique_shapes=2,expected_total_beam_states=8,local_population_threshold=2)
 def table(dtype,divisor=8):
@@ -248,6 +255,7 @@ class Boost:
                 args=(x,self.gate(idx),*self.prepared[idx][1:])
             else:
                 args=(x,*self.prepared[idx])
+            if name in FOLDED and getattr(self,'_fold_ok',False):return LazyFold(FOLDED[name],args)
             return cap.emit_runnable(self.image(name),args,name)[0]
         if width==1 and mode=='store' and self.expert_name:
             op=self.image(self.expert_name)

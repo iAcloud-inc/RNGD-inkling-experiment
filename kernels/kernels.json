@@ -15867,6 +15867,28 @@
     "kernel": "fixbfp",
     "module": "correctop"
   },
+  "fixbfpfold_2_std": {
+    "axes": {
+      "B": 16,
+      "C": 4,
+      "Chunks": 3,
+      "D": 2304,
+      "E": 128,
+      "F": 1152,
+      "G": 144,
+      "H": 3,
+      "K": 8,
+      "L": 72,
+      "R": 2304,
+      "T": 2,
+      "U": 1024
+    },
+    "config": "407f0fc002a2",
+    "constexpr": {},
+    "graph_sha256": "1f41f143085e113745a8939dca8fc5f3d8a8f2c2064bcbc45818e2bf1e3913e7",
+    "kernel": "fixbfpfold",
+    "module": "fold80"
+  },
   "fixboth_1024_16_16_0_slim": {
     "axes": {
       "D": 2304,
@@ -17222,6 +17244,28 @@
     "graph_sha256": "5005df5a00f325c2244fe83f4f1bdaa832c182b99c424f74d4943cd7fb1a7c6f",
     "kernel": "fixbp",
     "module": "correctop"
+  },
+  "fixbpfoldr_4_std": {
+    "axes": {
+      "B": 16,
+      "C": 4,
+      "Chunks": 3,
+      "D": 2304,
+      "E": 128,
+      "F": 1152,
+      "G": 144,
+      "H": 3,
+      "K": 8,
+      "L": 72,
+      "R": 2304,
+      "T": 4,
+      "U": 1024
+    },
+    "config": "407f0fc002a2",
+    "constexpr": {},
+    "graph_sha256": "65675657b1058b03e21a89a37beb19cb3eb01a09909edbc565a2a78c0317b515",
+    "kernel": "fixbpfoldr",
+    "module": "fold80"
   },
   "fixda_1_std": {
     "axes": {
